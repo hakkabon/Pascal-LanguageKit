@@ -13,6 +13,7 @@ struct PascalDeclarationIndex {
     }
 
     private let tokens: [PascalToken]
+    private let declarationSpans: [Range<Int>]
     private var cursor = 0
     private var scopeRecords: [Scope] = [
         .init(id: .init("pascal:file"), parent: nil, start: 0, end: Int.max)
@@ -30,8 +31,9 @@ struct PascalDeclarationIndex {
         }
     }
 
-    init(tokens: [PascalToken]) {
+    init(tokens: [PascalToken], declarationSpans: [Range<Int>] = []) {
         self.tokens = tokens
+        self.declarationSpans = declarationSpans
         if kind == "PROGRAM" {
             cursor += 1
             declare(.program, in: 0)
@@ -154,9 +156,17 @@ struct PascalDeclarationIndex {
     }
 
     private mutating func skipDeclaration() {
+        // A repaired missing END must not make this tolerant walk swallow the
+        // next declaration. The grammar supplies the stop boundary; we do not
+        // infer another Pascal declaration syntax from the erroneous tokens.
+        let syntaxEnd = declarationSpans.first { $0.contains(cursor - 1) }?.upperBound
         var records = 0
         var parentheses = 0
         while cursor < tokens.count {
+            if let syntaxEnd, cursor >= syntaxEnd {
+                if kind == "SEMICOLON" { cursor += 1 }
+                return
+            }
             if records == 0 && parentheses == 0 {
                 if kind == "SEMICOLON" { cursor += 1; return }
                 if ["BEGIN", "CONST", "TYPE", "VAR", "PROCEDURE", "FUNCTION", "END", "PERIOD"].contains(kind) {

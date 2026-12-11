@@ -121,7 +121,7 @@ struct PascalRecordNavigationTests {
         }
     }
 
-    @Test func brokenInputDropsFieldBindingsInsteadOfKeepingStaleTargets() async throws {
+    @Test func recoveredInputKeepsMappedBindingsButRenamedFieldsDoNotKeepStaleTargets() async throws {
         let source = "program Broken; type R = record Value: integer end; var x: R; begin x.Value := 1 end."
         let session = PascalProviderSession()
         let before = SourceSnapshot(text: source, revision: .init(1))
@@ -132,7 +132,12 @@ struct PascalRecordNavigationTests {
             range: .init(location: source.utf16.count - 1, length: 1), replacement: "").applying(to: before)
         let analysis = try await session.analyze(change.after, change: change)
         #expect(!analysis.diagnostics.isEmpty)
-        #expect(try await session.definition(at: SourceLineMap(change.after.text).position(of: use)) == nil)
+        #expect(try await session.definition(at: SourceLineMap(change.after.text).position(of: use)) != nil)
+        let rename = try SourceEdit(baseRevision: change.after.revision,
+            range: .init(location: offset("Value: integer", in: source), length: 5),
+            replacement: "Other").applying(to: change.after)
+        _ = try await session.analyze(rename.after, change: rename)
+        #expect(try await session.definition(at: SourceLineMap(rename.after.text).position(of: use)) == nil)
     }
 
     @Test func fieldSyntaxCanChangeInTheGrammarWithoutChangingProjectionCode() async throws {

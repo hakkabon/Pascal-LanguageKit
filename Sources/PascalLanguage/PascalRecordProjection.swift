@@ -15,10 +15,27 @@ struct PascalRecordProjection {
     private(set) var scopes: [ToolingScope] = []
     private(set) var references: [PascalSymbolReference] = []
 
-    init(forest: ParseForestSnapshot?, tokens: [PascalToken], declarations: PascalDeclarationIndex) {
-        // Repaired forests index a different token stream. Until the engine
-        // supplies a repair-to-source map, field queries fail closed on errors.
+    init(forest: ParseForestSnapshot?, sourceMap: ParseRecoverySourceMap? = nil,
+         tokens: [PascalToken], declarations: PascalDeclarationIndex) {
         guard let forest else { return }
+        // Forest extents index the repaired stream. Only surviving original
+        // tokens may supply names and stable identities; synthetic punctuation
+        // can shape the parse but cannot become a declaration or reference.
+        func originalIndex(_ index: Int) -> Int? {
+            if let sourceMap { return sourceMap.originalTokenIndex(at: index) }
+            return tokens.indices.contains(index) ? index : nil
+        }
+        func token(_ index: Int) -> PascalToken? {
+            guard let original = originalIndex(index), tokens.indices.contains(original) else { return nil }
+            return tokens[original]
+        }
+        func sourceRange(_ node: ParseForestNode) -> SourceRange? {
+            if let sourceMap {
+                return sourceMap.sourceRange(leftExtent: node.leftExtent, rightExtent: node.rightExtent)
+            }
+            guard let first = token(node.leftExtent), let last = token(node.rightExtent - 1) else { return nil }
+            return .init(first.range.location, last.range.upperBound)
+        }
         let syntax = RecordSyntax(forest)
         let lookup = ToolingSemanticIndex(symbols: declarations.symbols.map {
             .init(id: .init($0.id), name: $0.name, kind: $0.kind.toolingKind,
@@ -32,12 +49,13 @@ struct PascalRecordProjection {
             let roots = syntax.parts(node, stoppingAt: ["record_type", "type_identifier", "array_type",
                 "pointer_type", "set_type", "file_type", "enumerated_type", "subrange_type"])
             guard roots.count == 1, let root = roots.first else { return nil }
-            if root.label == "record_type" { return .record(tokens[root.leftExtent].id) }
-            if root.label == "type_identifier" { return .named(root.leftExtent) }
+            if root.label == "record_type", let token = token(root.leftExtent) { return .record(token.id) }
+            if root.label == "type_identifier", let index = originalIndex(root.leftExtent) { return .named(index) }
             return nil // Arrays, pointers and variant selection are separate trials.
         }
         for record in syntax.nodes("record_type") {
-            let identity = tokens[record.leftExtent].id
+            guard let recordToken = token(record.leftExtent), let range = sourceRange(record) else { continue }
+            let identity = recordToken.id
             let scopeID = ToolingScopeID("pascal:record:\(identity)")
             // Stop at each section: nested record fields belong to their own
             // record. Variant arms are deliberately excluded, never merged.
@@ -47,7 +65,7 @@ struct PascalRecordProjection {
                 guard let list = parts.first(where: { $0.label == "identifier_list" }),
                       let type = parts.first(where: { $0.label == "type" }) else { continue }
                 for name in syntax.parts(list, stoppingAt: ["identifier"]) {
-                    let token = tokens[name.leftExtent]
+                    guard let token = token(name.leftExtent) else { continue }
                     let field = PascalSymbol(id: "pascal-symbol:\(token.id)", name: token.lexeme,
                         kind: .field, declarationRange: token.range, scopeID: scopeID)
                     symbols.append(field)
@@ -58,8 +76,7 @@ struct PascalRecordProjection {
             // Member scopes live only over their declarations. Executable
             // lookups use the receiver's type, never ordinary lexical scope.
             scopes.append(.init(id: scopeID, parentID: nil,
-                range: .init(tokens[record.leftExtent].range.location,
-                             tokens[record.rightExtent - 1].range.upperBound),
+                range: range,
                 symbolIDs: members[identity, default: []].map { .init($0.id) }))
         }
         for rule in ["type_definition", "variable_declaration", "formal_parameter_section"] {
@@ -67,16 +84,19 @@ struct PascalRecordProjection {
                 // Higher-order routine parameters contain nested signatures;
                 // they are not value parameters and must not acquire their type.
                 if rule == "formal_parameter_section",
-                   ["PROCEDURE", "FUNCTION"].contains(tokens[declaration.leftExtent].kind.rawValue) { continue }
+                   ["PROCEDURE", "FUNCTION"].contains(token(declaration.leftExtent)?.kind.rawValue ?? "") { continue }
                 let parts = syntax.parts(declaration, stoppingAt: ["identifier", "identifier_list", "type", "type_identifier"])
                 guard let type = parts.first(where: { $0.label == "type" || $0.label == "type_identifier" }) else { continue }
-                let valueShape: Shape? = type.label == "type_identifier" ? .named(type.leftExtent) : shape(type)
+                let valueShape = type.label == "type_identifier"
+                    ? originalIndex(type.leftExtent).map(Shape.named) : shape(type)
                 let names = parts.flatMap { part -> [ParseForestNode] in
                     if part.label == "identifier" { return [part] }
                     return part.label == "identifier_list" ? syntax.parts(part, stoppingAt: ["identifier"]) : []
                 }
                 for name in names {
-                    if let symbol = declared[tokens[name.leftExtent].range.location] { types[symbol.id] = valueShape }
+                    if let name = token(name.leftExtent), let symbol = declared[name.range.location] {
+                        types[symbol.id] = valueShape
+                    }
                 }
             }
         }
@@ -105,18 +125,22 @@ struct PascalRecordProjection {
         var bindings: [Int: Set<String>] = [:]
         for variable in syntax.nodes("variable") {
             let parts = syntax.parts(variable, stoppingAt: ["identifier", "component_selector"])
-            guard let base = parts.first, base.label == "identifier", let symbol = visible(base.leftExtent),
+            guard let base = parts.first, base.label == "identifier", let baseIndex = originalIndex(base.leftExtent),
+                  let symbol = visible(baseIndex),
                   symbol.kind == .variable || symbol.kind == .parameter else { continue }
             var current = types[symbol.id.rawValue]
             for selector in parts.dropFirst() {
-                guard tokens[selector.leftExtent].kind.rawValue == "PERIOD",
-                      let name = syntax.parts(selector, stoppingAt: ["identifier"]).first,
+                // An array selector has expression children; a field selector
+                // has an identifier. Let the grammar distinguish them, even
+                // when its PERIOD token was inserted by recovery.
+                guard let name = syntax.parts(selector, stoppingAt: ["identifier", "expression"]).first,
+                      name.label == "identifier", let nameIndex = originalIndex(name.leftExtent),
                       let owner = recordType(current) else { break }
                 let matches = members[owner, default: []].filter {
-                    $0.name.lowercased() == tokens[name.leftExtent].lexeme.lowercased()
+                    $0.name.lowercased() == tokens[nameIndex].lexeme.lowercased()
                 }
                 guard matches.count == 1, let field = matches.first else { break }
-                bindings[name.leftExtent, default: []].insert(field.id)
+                bindings[nameIndex, default: []].insert(field.id)
                 current = types[field.id]
             }
         }

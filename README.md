@@ -63,8 +63,9 @@ second consumer-facing diagnostic or range model.
   references, hover and semantic tokens through the shared index; aliases,
   inline/nested records and record-typed parameters are included. Variant arms,
   `with` bindings, array/pointer traversal and member completion are excluded.
-  Field bindings are only projected from an unrepaired accepted forest; errors
-  clear them until parsing succeeds. Unresolved names are not diagnosed yet.
+  Field bindings can use successfully recovered forests through shared Parser
+  source mapping. Unrecoverable/lexical failures still clear them. Unresolved
+  names are not diagnosed yet.
 - The grammar is a practical core and still requires conformance work before it
   can claim a specific Pascal standard.
 
@@ -134,7 +135,24 @@ such as `record_section` and `component_selector`; renaming those roles requires
 updating the projection. Syntax punctuation is not restated as parser code.
 
 This remains a bounded navigation model, not a Pascal type checker. Repaired
-forest extents belong to the repaired token stream, so they are not used as
-original-source coordinates. Alias cycles, ambiguous or duplicate field names,
+forest extents belong to the repaired token stream and are translated by the
+shared Parser source map; only surviving original tokens supply identities. Alias cycles, ambiguous or duplicate field names,
 and unsupported selectors return no field target. The semantic projection is
 recomputed on analysis; retained binding identities are not computational reuse.
+
+### Navigation while recovering
+
+Earley supplies `ParseRecoverySourceMap` with a recovered forest. The projection
+maps every declaration name, field selector and type annotation back to its
+original token before querying semantics. Inserted punctuation can shape the
+parse but cannot invent a symbol. Mapped declaration envelopes also bound the
+existing tolerant declaration walk, so a missing record `end` does not swallow
+subsequent variables. No repaired-token scanner or second declaration parser is
+added. Repairs, diagnostics and navigation share the same original coordinates.
+
+The existing two-edit/2,000-state recovery budget is unchanged. Navigation is
+available only where that search produces usable, unambiguous syntax with real
+names and known receiver bindings. Lexical errors, budget exhaustion and
+unsupported type/selector forms still yield no field target; previous targets
+are never retained as a fallback. Recovered bindings describe the chosen repair,
+not a guarantee of the author's intended program.
