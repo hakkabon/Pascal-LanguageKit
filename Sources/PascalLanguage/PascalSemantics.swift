@@ -1,8 +1,9 @@
 import IncrementalParsing
 import LanguageTooling
+import Parser
 
 public enum PascalSymbolKind: String, Sendable, Equatable, Codable {
-    case program, constant, type, variable, parameter, procedure, function
+    case program, constant, type, variable, parameter, procedure, function, field
 
     var toolingKind: ToolingSymbolKind {
         switch self {
@@ -11,6 +12,7 @@ public enum PascalSymbolKind: String, Sendable, Equatable, Codable {
         case .type: .type
         case .variable: .variable
         case .parameter: .parameter
+        case .field: .field
         case .procedure, .function: .function
         }
     }
@@ -95,11 +97,13 @@ struct PascalIncrementalSemanticAnalyzer {
     mutating func analyze(
         revision: SourceRevision,
         tokens: [PascalToken],
+        forest: ParseForestSnapshot? = nil,
         reusingPrevious: Bool
     ) -> PascalSemanticModel {
         let significant = tokens.filter { !$0.isEndOfInput }
         let declarations = PascalDeclarationIndex(tokens: significant)
-        let symbols = declarations.symbols
+        let records = PascalRecordProjection(forest: forest, tokens: significant, declarations: declarations)
+        let symbols = declarations.symbols + records.symbols
         let symbolsByID = Dictionary(uniqueKeysWithValues: symbols.map { ($0.id, $0) })
         let lookup = ToolingSemanticIndex(
             symbols: symbols.map {
@@ -107,7 +111,7 @@ struct PascalIncrementalSemanticAnalyzer {
                       declarationRange: $0.declarationRange, scopeID: $0.scopeID)
             }, references: [], scopes: declarations.scopes)
 
-        var references: [PascalSymbolReference] = []
+        var references = records.references
         for (index, token) in significant.enumerated()
             where token.kind.rawValue == "IDENTIFIER" && !declarations.excludedReferences.contains(index) {
             // A field selector is not a reference to an equally named local variable.
@@ -153,7 +157,7 @@ struct PascalIncrementalSemanticAnalyzer {
         }.count
         let model = PascalSemanticModel(
             revision: revision, symbols: symbols, references: references,
-            scopes: declarations.scopes,
+            scopes: declarations.scopes + records.scopes,
             semanticTokens: semanticTokens, diagnostics: declarations.diagnostics,
             reuseMetrics: .init(
                 incremental: reusingPrevious && previous != nil,

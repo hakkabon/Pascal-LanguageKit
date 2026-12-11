@@ -56,10 +56,15 @@ second consumer-facing diagnostic or range model.
   therefore retain a real BSR/SPPF plus portable insert/delete evidence. The
   trial does not yet project that forest into a Pascal-specific typed CST.
 - The semantic projection supports file and nested routine scopes with value
-  and `var` parameters. Record fields, enumeration members, bindings inside
+  and `var` parameters. Enumeration members, bindings inside
   higher-order parameter signatures, predefined environments, declaration-order
   validation, type checking, formatting, compilation, execution, and rename UI
-  remain future Pascal-owned work. Unresolved names are not diagnosed yet.
+  remain future Pascal-owned work. Fixed record fields support definition,
+  references, hover and semantic tokens through the shared index; aliases,
+  inline/nested records and record-typed parameters are included. Variant arms,
+  `with` bindings, array/pointer traversal and member completion are excluded.
+  Field bindings are only projected from an unrepaired accepted forest; errors
+  clear them until parsing succeeds. Unresolved names are not diagnosed yet.
 - The grammar is a practical core and still requires conformance work before it
   can claim a specific Pascal standard.
 
@@ -115,3 +120,21 @@ without changing Swift lexer, parser or semantic implementation. The bundled
 grammar remains unchanged. This is evidence for the compact core's reuse path,
 not a claim that richer Pascal semantics are grammar-only: the declaration
 index remains the next maintenance boundary to assess.
+
+## Record-field maintenance trial
+
+`PascalRecordProjection` reads rule boundaries from Earley's existing portable
+forest. It maps declaration types to record identities, follows scoped type
+aliases with a cycle guard, and binds explicit field selectors by receiver type.
+Two records may share a field name without sharing a symbol. The existing
+`ToolingSemanticIndex` implements definition, references and hover unchanged.
+No grammar productions, lexical rules or token-walking declaration logic were
+added for this feature. This projection depends on stable semantic rule names
+such as `record_section` and `component_selector`; renaming those roles requires
+updating the projection. Syntax punctuation is not restated as parser code.
+
+This remains a bounded navigation model, not a Pascal type checker. Repaired
+forest extents belong to the repaired token stream, so they are not used as
+original-source coordinates. Alias cycles, ambiguous or duplicate field names,
+and unsupported selectors return no field target. The semantic projection is
+recomputed on analysis; retained binding identities are not computational reuse.

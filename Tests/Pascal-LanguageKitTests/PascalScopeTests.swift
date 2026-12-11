@@ -69,7 +69,7 @@ struct PascalScopeTests {
         let analysis = try await PascalLanguageSession().analyze(.init(text: text, revision: .init(1)))
         #expect(analysis.parsing.accepted)
         #expect(analysis.semantics.diagnostics.isEmpty)
-        #expect(analysis.semantics.symbols.map(\.name) == ["Demo", "P", "x", "rec", "local"])
+        #expect(analysis.semantics.symbols.filter { $0.kind != .field }.map(\.name) == ["Demo", "P", "x", "rec", "local"])
         let finalUse = (text as NSString).range(of: "local := x", options: .backwards).location
         #expect(analysis.semantics.toolingIndex.visibleSymbols(at: finalUse).contains { $0.name == "x" })
         #expect(!analysis.semantics.toolingIndex.visibleSymbols(at: text.utf16.count).contains { $0.name == "local" })

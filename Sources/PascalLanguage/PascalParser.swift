@@ -24,6 +24,9 @@ public struct PascalParseResult: Sendable, Equatable {
     public let diagnostics: [PascalDiagnostic]
     public let recoveryEdits: [PascalRecoveryEdit]
     public let metrics: PascalParseMetrics
+    // Only an unrepaired forest has extents in the original token stream.
+    // Keep it internal: consumers query the shared semantic index, not Earley.
+    var semanticForest: ParseForestSnapshot? = nil
 }
 
 /// Generalized parser for the Pascal trial. Pascal's overlapping designators
@@ -79,7 +82,8 @@ public final class PascalParser: @unchecked Sendable {
                         configurationCount: live.result.bsr.count,
                         forestNodeCount: snapshot?.nodes.count ?? 0,
                         recoverySearchStates: 0,
-                        evidence: live.evidence))
+                        evidence: live.evidence),
+                    semanticForest: snapshot)
             }
             incrementalSession.reset()
             let recovery = try parser.parseRecovering(
@@ -160,6 +164,7 @@ public actor PascalLanguageSession {
             incrementalRequest: incrementalRequest)
         let semantics = semanticAnalyzer.analyze(
             revision: snapshot.revision, tokens: lexing.lexed.tokens,
+            forest: parsing.semanticForest,
             reusingPrevious: incrementalRequest && lexing.metrics.incremental)
         previousRevision = snapshot.revision
         return PascalAnalysis(

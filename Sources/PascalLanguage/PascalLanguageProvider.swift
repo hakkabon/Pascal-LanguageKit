@@ -249,6 +249,7 @@ public actor PascalProviderSession: LanguageToolingSession {
         case .type: .type
         case .variable: .variable
         case .parameter: .parameter
+        case .field: .field
         case .procedure, .function: .function
         }
     }
