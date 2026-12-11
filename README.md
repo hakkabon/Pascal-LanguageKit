@@ -97,3 +97,21 @@ edits and UTF-16 range relocation.
 
 Run only the new tooling checks with `swift test --filter PascalScopeTests`, or
 run `swift test` for the conformance corpus and measured campaign as well.
+
+## Editor adoption and grammar maintenance trial
+
+ModEdit's Pascal adapter uses this provider directly for highlighting,
+completion, navigation and repair application. Concrete literal repairs carry
+the grammar's spelling, required keyword spacing and a diagnostic link. Hosts
+apply ordinary source replacements, including zero-width insertions; they do
+not maintain Pascal terminal-name tables. Recovery ranges come from the
+engine's original-source diagnostics, rather than indexing an already-mutated
+recovery token stream.
+
+`PascalAuthoringTrialTests` checks repair replay with UTF-16 offsets, renamed
+terminals and changed keyword spelling. Its isolated empty-argument-list
+dialect changes two EBNF fragments and verifies parsing and definition lookup
+without changing Swift lexer, parser or semantic implementation. The bundled
+grammar remains unchanged. This is evidence for the compact core's reuse path,
+not a claim that richer Pascal semantics are grammar-only: the declaration
+index remains the next maintenance boundary to assess.

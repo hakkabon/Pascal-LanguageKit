@@ -84,7 +84,7 @@ public final class PascalParser: @unchecked Sendable {
             incrementalSession.reset()
             let recovery = try parser.parseRecovering(
                 stream: stream,
-                insertionCandidates: pascalRecoveryCandidates,
+                insertionCandidates: pascalRecoveryCandidates(languageKit.artifact),
                 policy: .init(maximumEditCost: 2, maximumExploredStates: 2_000))
             let result = recovery.parseResult
             let snapshot = try result?.sppfGraph?.portableSnapshot()
@@ -223,11 +223,19 @@ private func ecosystemGrammar(_ artifact: PascalGrammarArtifact) -> Grammar {
         lexicalTokens: [:])
 }
 
-private var pascalRecoveryCandidates: [Terminal] {
-    [
-        "SEMICOLON", "PERIOD", "END", "THEN", "DO", "RPAREN", "RBRACKET",
-        "COMMA", "COLON",
-    ]
+/// Recovery preference is Pascal policy; terminal identities come from the
+/// grammar. Keeping a second list of token names previously let RPAREN drift
+/// away from the grammar's RIGHT_PAREN and silently weakened recovery.
+private func pascalRecoveryCandidates(_ artifact: PascalGrammarArtifact) -> [Terminal] {
+    [";", ".", "end", "then", "do", ")", "]", ",", ":"].compactMap { spelling in
+        artifact.tokenDefinitions.first { definition in
+            switch definition.matcher {
+            case .literal(let value): return value == spelling
+            case .caseInsensitiveLiteral(let value): return value.lowercased() == spelling
+            default: return false
+            }
+        }.map { Terminal(string: $0.name) }
+    }
 }
 
 private func pascalRecoveryEdit(_ edit: RecoveryEdit) -> PascalRecoveryEdit {

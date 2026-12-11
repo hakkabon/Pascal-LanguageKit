@@ -46,6 +46,8 @@ public actor PascalProviderSession: LanguageToolingSession {
         let analysis = try await session.analyze(snapshot, change: change)
         currentText = snapshot.text
         currentAnalysis = analysis
+        let recovery = PascalRecoveryProjection(analysis.parsing, source: snapshot.text,
+                                                languageKit: languageKit)
         return LanguageProviderAnalysis(
             languageID: "pascal",
             revision: snapshot.revision,
@@ -53,32 +55,10 @@ public actor PascalProviderSession: LanguageToolingSession {
             tokens: providerTokens(
                 analysis.lexing.lexed.elements,
                 semantics: analysis.semantics),
-            diagnostics: analysis.parsing.diagnostics.map {
-                LanguageProviderDiagnostic(
-                    severity: analysis.parsing.recovered ? .warning : .error,
-                    message: $0.message,
-                    range: $0.range)
-            } + analysis.semantics.diagnostics.map {
-                LanguageProviderDiagnostic(
-                    severity: .error, message: $0.message,
-                    range: $0.range)
+            diagnostics: recovery.diagnostics + analysis.semantics.diagnostics.map {
+                LanguageProviderDiagnostic(severity: .error, message: $0.message, range: $0.range)
             },
-            recoveryEdits: analysis.parsing.recoveryEdits.map { edit in
-                switch edit {
-                case .insert(let terminal, let index):
-                    let offset = analysis.lexing.lexed.tokens.indices.contains(index)
-                        ? analysis.lexing.lexed.tokens[index].range.location
-                        : snapshot.utf16Count
-                    return .init(action: .insert(
-                        terminal: terminal, atUTF16Offset: offset))
-                case .delete(let terminal, let index):
-                    let range = analysis.lexing.lexed.tokens.indices.contains(index)
-                        ? analysis.lexing.lexed.tokens[index].range
-                        : SourceRange(location: snapshot.utf16Count, length: 0)
-                    return .init(action: .delete(
-                        terminal: terminal, range: range))
-                }
-            },
+            recoveryEdits: recovery.edits,
             operations: [
                 .init(operation: "lexing", evidence: analysis.lexing.evidence),
                 .init(operation: "parsing", evidence: analysis.parsing.metrics.evidence),
