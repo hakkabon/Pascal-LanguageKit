@@ -259,3 +259,26 @@ needed. Unknown receivers return no members rather than global suggestions.
 The addition is 54 runtime Swift lines including comments (1,510 → 1,564).
 This is an on-demand prefix parse, not a claim of incremental completion reuse.
 The supported type shapes and exclusions are identical to field navigation.
+
+
+## Step 5: a bounded semantic diagnostic
+
+The first new semantic check is an unknown explicit field on a known fixed
+record: `item.Missing`. It shares the existing receiver/type resolver, including
+aliases, arrays and explicit pointers. Only the first missing selector in a
+chain is reported, once, at the real identifier's source range. It creates no
+guessed replacement or automatic recovery action. The host's ordinary member
+completion can be used to replace a selected misspelling.
+
+Negative evidence has stronger requirements than navigation: the document must
+have an accepted, unambiguous native forest, no duplicate ordinary declarations,
+and no repairs. Variant-bearing receiver records are excluded because their
+unprojected arms may contain the requested name. Unsupported or unknown receiver
+types stay silent. These gates intentionally allow false negatives; this trial
+is not a full type checker or a promise of semantic diagnostics during recovery.
+
+The addition is 15 runtime Swift lines including comments: 1,564 → 1,579.
+`PascalRecordProjection` owns the check; `PascalSemantics` merges its issues into
+the existing diagnostic stream. There are no grammar changes, shared API changes,
+new runtime files or editor production branches. The next decision should be
+based on an independent language-author review before adding more type rules.

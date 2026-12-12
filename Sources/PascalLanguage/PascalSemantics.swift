@@ -161,7 +161,7 @@ struct PascalIncrementalSemanticAnalyzer {
         let model = PascalSemanticModel(
             revision: revision, symbols: symbols, references: references,
             scopes: declarations.scopes + records.scopes,
-            semanticTokens: semanticTokens, diagnostics: declarations.diagnostics,
+            semanticTokens: semanticTokens, diagnostics: declarations.diagnostics + records.diagnostics,
             reuseMetrics: .init(
                 incremental: reusingPrevious && previous != nil,
                 reusedSymbolCount: reusedSymbols,

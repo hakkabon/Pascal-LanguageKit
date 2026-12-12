@@ -16,6 +16,7 @@ struct PascalRecordProjection {
     private(set) var symbols: [PascalSymbol] = []
     private(set) var scopes: [ToolingScope] = []
     private(set) var references: [PascalSymbolReference] = []
+    private(set) var diagnostics: [PascalDiagnostic] = []
 
     private(set) var memberCandidates: [Int: [PascalSymbol]] = [:]
 
@@ -30,6 +31,7 @@ struct PascalRecordProjection {
         let declared = Dictionary(uniqueKeysWithValues: declarations.symbols.map { ($0.declarationRange.location, $0) })
         var types: [String: Shape] = [:]
         var members: [String: [PascalSymbol]] = [:]
+        var variantRecords: Set<String> = []
 
         func shape(_ node: ParseForestNode) -> Shape? {
             let roots = syntax.parts(node, stoppingAt: ["record_type", "type_identifier", "array_type",
@@ -54,6 +56,7 @@ struct PascalRecordProjection {
         for record in syntax.nodes("record_type") {
             guard let recordToken = syntax.token(record.leftExtent), let range = syntax.range(record) else { continue }
             let identity = recordToken.id
+            if !syntax.parts(record, stoppingAt: ["variant_part"]).isEmpty { variantRecords.insert(identity) }
             let scopeID = ToolingScopeID("pascal:record:\(identity)")
             // Stop at each section: nested record fields belong to their own
             // record. Variant arms are deliberately excluded, never merged.
@@ -132,6 +135,11 @@ struct PascalRecordProjection {
                 memberCandidates[location] = previous.filter { fields.contains($0) }
             } else { memberCandidates[location] = fields }
         }
+        // Negative evidence needs a stronger gate than navigation. Repairs,
+        // ambiguous forests and duplicate declarations can hide a real member;
+        // do not turn those uncertain cases into cascading semantic errors.
+        let canDiagnose = sourceMap == nil && forest.ambiguityNodes.isEmpty && declarations.diagnostics.isEmpty
+        var missingFields: Set<Int> = []
         var bindings: [Int: Set<String>] = [:]
         for variable in syntax.nodes("variable") {
             let parts = syntax.parts(variable, stoppingAt: ["identifier", "component_selector"])
@@ -153,6 +161,7 @@ struct PascalRecordProjection {
                     let matches = members[owner, default: []].filter {
                         $0.name.lowercased() == tokens[nameIndex].lexeme.lowercased()
                     }
+                    if canDiagnose, matches.isEmpty, !variantRecords.contains(owner) { missingFields.insert(nameIndex) }
                     guard matches.count == 1, let field = matches.first else { valid = false; break selectors }
                     bindings[nameIndex, default: []].insert(field.id)
                     current = types[field.id]
@@ -187,6 +196,12 @@ struct PascalRecordProjection {
             guard let candidates = bindings[index], candidates.count == 1, let id = candidates.first else { return nil }
             let role: ToolingReferenceRole = index + 1 < tokens.count && tokens[index + 1].kind.rawValue == "ASSIGN" ? .write : .read
             return .init(tokenID: tokens[index].id, symbolID: id, range: tokens[index].range, role: role)
+        }
+        // Multiple native witnesses may visit a selector; emit one issue at
+        // its original token, and stop at the first unknown link in a chain.
+        diagnostics = missingFields.sorted().filter { bindings[$0] == nil }.map {
+            .init(severity: .error, message: "Unknown Pascal record field '\(tokens[$0].lexeme)'.",
+                  range: tokens[$0].range)
         }
         symbols.sort { $0.declarationRange.location < $1.declarationRange.location }
     }

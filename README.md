@@ -216,3 +216,14 @@ The query consumes native Earley prefix fragments and shares the field-navigatio
 projection. It performs a fresh prefix recognition when completion is requested;
 it does not claim incremental completion work or a complete Pascal type checker.
 Earlier syntax errors can prevent a trustworthy receiver witness.
+
+
+### Narrow semantic diagnostic trial
+
+On clean, unambiguous syntax, an explicit unknown field such as `item.Missing`
+on a known fixed record produces a source-ranged error. This reuses field
+navigation's alias, array and pointer policy. Recovery, duplicate declarations,
+variant records and unknown receiver types suppress the check. No spelling guess
+is applied automatically. Select the unknown name and invoke member completion
+to choose an actual field. See [the maintenance guide](Docs/Authoring.md#step-5-a-bounded-semantic-diagnostic)
+for the deliberately conservative limits and measured code budget.
