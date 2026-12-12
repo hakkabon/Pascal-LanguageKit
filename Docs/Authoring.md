@@ -244,3 +244,18 @@ matrix adds six test functions (156 physical lines) and the consumer test/exampl
 are tracked separately from the 34-line runtime addition. Normal standalone
 adoption uses Pascal 0.10.3; no shared API release is needed. Consumer override
 removal and public-dependency verification accompany the release.
+
+
+## Step 4: reuse receiver policy for completion
+
+`PascalRecordProjection` now also emits member candidates keyed by an authored
+dot. A completed native `variable` fragment supplies the receiver even when its
+next field selector is unfinished. `PascalParser` requests the same declaration
+and type roles from Earley's prefix recognition; `PascalLanguageProvider` detects
+the caret context and returns fields through the existing tooling API. No new
+grammar rules, shared framework, runtime files or editor production branches are
+needed. Unknown receivers return no members rather than global suggestions.
+
+The addition is 54 runtime Swift lines including comments (1,510 → 1,564).
+This is an on-demand prefix parse, not a claim of incremental completion reuse.
+The supported type shapes and exclusions are identical to field navigation.

@@ -3,7 +3,7 @@ import LanguageTooling
 import Parser
 
 /// A semantic projection, not another Pascal parser. Rule names and token
-/// extents come from Earley's accepted forest; no punctuation scanning is used
+/// extents come from Earley's native forests; no punctuation scanning is used
 /// to reconstruct declarations or selector boundaries. Unsupported type shapes
 /// deliberately produce no binding rather than guessing an equally named field.
 struct PascalRecordProjection {
@@ -16,6 +16,8 @@ struct PascalRecordProjection {
     private(set) var symbols: [PascalSymbol] = []
     private(set) var scopes: [ToolingScope] = []
     private(set) var references: [PascalSymbolReference] = []
+
+    private(set) var memberCandidates: [Int: [PascalSymbol]] = [:]
 
     init(forest: ParseForestSnapshot?, sourceMap: ParseRecoverySourceMap? = nil,
          tokens: [PascalToken], declarations: PascalDeclarationIndex) {
@@ -118,6 +120,18 @@ struct PascalRecordProjection {
             }
             return nil
         }
+        // Key by the authored dot, not by a guessed receiver text range. Prefix
+        // forests can contain several witnesses; retain only agreed candidates.
+        func offer(_ shape: Shape?, at index: Int) {
+            guard tokens.indices.contains(index), tokens[index].kind.rawValue == "PERIOD" else { return }
+            let fields: [PascalSymbol]
+            if case .record(let owner)? = resolved(shape) { fields = members[owner, default: []] }
+            else { fields = [] }
+            let location = tokens[index].range.location
+            if let previous = memberCandidates[location] {
+                memberCandidates[location] = previous.filter { fields.contains($0) }
+            } else { memberCandidates[location] = fields }
+        }
         var bindings: [Int: Set<String>] = [:]
         for variable in syntax.nodes("variable") {
             let parts = syntax.parts(variable, stoppingAt: ["identifier", "component_selector"])
@@ -125,38 +139,45 @@ struct PascalRecordProjection {
                   let symbol = visible(baseIndex),
                   symbol.kind == .variable || symbol.kind == .parameter else { continue }
             var current = types[symbol.id.rawValue]
+            var valid = true
             selectors: for selector in parts.dropFirst() {
                 let roles = syntax.parts(selector, stoppingAt: [
                     "field_selector", "index_selector", "dereference_selector"])
-                guard roles.count == 1, let role = roles.first else { break }
+                guard roles.count == 1, let role = roles.first else { valid = false; break }
                 switch role.label {
                 case "field_selector":
+                    if let dot = syntax.originalIndex(role.leftExtent) { offer(current, at: dot) }
                     guard let name = syntax.parts(role, stoppingAt: ["identifier"]).first,
                           let nameIndex = syntax.originalIndex(name.leftExtent),
-                          case .record(let owner)? = resolved(current) else { break selectors }
+                          case .record(let owner)? = resolved(current) else { valid = false; break selectors }
                     let matches = members[owner, default: []].filter {
                         $0.name.lowercased() == tokens[nameIndex].lexeme.lowercased()
                     }
-                    guard matches.count == 1, let field = matches.first else { break selectors }
+                    guard matches.count == 1, let field = matches.first else { valid = false; break selectors }
                     bindings[nameIndex, default: []].insert(field.id)
                     current = types[field.id]
                 case "index_selector":
                     let indices = syntax.parts(role, stoppingAt: ["expression"])
-                    guard !indices.isEmpty else { break selectors }
+                    guard !indices.isEmpty else { valid = false; break selectors }
                     // Consume one dimension per authored expression. This also
                     // handles nested arrays and mixed [i,j]/[i][j] access. Bounds
                     // and index-expression types are not checked here.
                     for _ in indices {
-                        guard case .array(let element, let dimensions)? = resolved(current) else { break selectors }
+                        guard case .array(let element, let dimensions)? = resolved(current) else { valid = false; break selectors }
                         current = dimensions == 1 ? element : .array(element: element, dimensions: dimensions - 1)
                     }
                 case "dereference_selector":
-                    guard case .pointer(let target)? = resolved(current) else { break selectors }
+                    guard case .pointer(let target)? = resolved(current) else { valid = false; break selectors }
                     // Leave named targets lazy: recursive record pointers are
                     // followed only as many times as explicit selectors request.
                     current = target
-                default: break selectors
+                default: valid = false; break selectors
                 }
+            }
+            // A completed variable is a native receiver witness even when the
+            // next selector is unfinished and no complete program exists yet.
+            if valid, let last = syntax.originalIndex(variable.rightExtent - 1) {
+                offer(current, at: last + 1)
             }
         }
 

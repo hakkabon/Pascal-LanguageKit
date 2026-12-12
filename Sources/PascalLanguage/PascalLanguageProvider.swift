@@ -73,6 +73,22 @@ public actor PascalProviderSession: LanguageToolingSession {
         guard SourceLineMap(currentText).offset(of: position) != nil else {
             throw LanguageToolingError.invalidPosition(position)
         }
+        let (_, analysis, offset) = try toolingContext(at: position)
+        // This is only caret context detection. Native grammar extents resolve
+        // the receiver; an unknown receiver must never fall back to globals.
+        var before = analysis.lexing.lexed.tokens.filter { !$0.isEndOfInput && $0.range.location < offset }
+        if let last = before.last, last.kind.rawValue == "IDENTIFIER", offset <= last.range.upperBound {
+            before.removeLast()
+        }
+        if let dot = before.last, dot.kind.rawValue == "PERIOD",
+           before.dropLast().last?.kind.rawValue != "END" {
+            guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location <= dot.range.location }) else { return [] }
+            return try await session.memberCompletions(source: currentText,
+                tokens: analysis.lexing.lexed.tokens, dot: dot.range.location).map {
+                    ToolingCompletionItem(label: $0.name, kind: .field,
+                        detail: "Pascal record field", insertText: $0.name)
+                }.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+        }
         let keywords = languageKit.artifact.tokenDefinitions
             .filter { $0.role == .keyword }
             .map {
@@ -90,7 +106,6 @@ public actor PascalProviderSession: LanguageToolingSession {
                     insertText: spelling)
             }
             .toolingUniquedByID()
-        let (_, analysis, offset) = try toolingContext(at: position)
         let symbols = analysis.semantics.toolingIndex.visibleSymbols(at: offset).map {
             ToolingCompletionItem(
                 label: $0.name, kind: completionKind($0.kind),

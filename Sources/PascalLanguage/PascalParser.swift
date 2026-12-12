@@ -51,6 +51,20 @@ public final class PascalParser: @unchecked Sendable {
         recoveryParser = Earley_Parser.EarleyParser(grammar: grammar)
     }
 
+    /// Completion recognizes only the prefix through the authored dot. It does
+    /// not repair the document, mutate the live chart, or parse receiver text a
+    /// second way. Declaration/type roles and selector semantics stay shared.
+    func memberCompletions(source: String, tokens: [PascalToken], dot: Int) throws -> [PascalSymbol] {
+        let prefix = tokens.filter { !$0.isEndOfInput && $0.range.location <= dot }
+        let forest = try recoveryParser.availableSyntax(
+            stream: PascalTokenStream(source: source, tokens: prefix),
+            rules: PascalDeclarationIndex.fragmentRules.union([
+                "type_definition", "variable_declaration", "variable"]))
+        let declarations = PascalDeclarationIndex(tokens: prefix, forest: forest, sourceMap: nil)
+        return PascalRecordProjection(forest: forest, tokens: prefix,
+            declarations: declarations).memberCandidates[dot] ?? []
+    }
+
     public func parse(
         source: String,
         lexed: PascalLexResult,
@@ -166,6 +180,10 @@ public actor PascalLanguageSession {
     public init(languageKit: PascalLanguageKit = .bundled) {
         parser = PascalParser(languageKit: languageKit)
         tokenizer = PascalIncrementalTokenizer(languageKit: languageKit)
+    }
+
+    func memberCompletions(source: String, tokens: [PascalToken], dot: Int) throws -> [PascalSymbol] {
+        try parser.memberCompletions(source: source, tokens: tokens, dot: dot)
     }
 
     public func analyze(

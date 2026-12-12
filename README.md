@@ -66,7 +66,7 @@ second consumer-facing diagnostic or range model.
   remain future Pascal-owned work. Fixed record fields support definition,
   references, hover and semantic tokens through the shared index; aliases,
   inline/nested records and record-typed parameters are included. Variant arms,
-  `with` bindings and member completion are excluded. Array indexing and explicit
+  `with` bindings are excluded. Array indexing and explicit
   pointer dereferencing now carry the receiver shape through field chains;
   index types/bounds, allocation and pointer safety are not checked.
   Field bindings can use successfully recovered forests through shared Parser
@@ -201,4 +201,18 @@ array dimension; grouped `[i,j]` and successive `[i][j]` selectors use the same
 transition. A wrong selector kind, too many/few indices before a field, unknown
 receiver or alias cycle produces no field target. This is navigation policy,
 not index-expression checking, bounds checking, nil analysis or execution.
-Member completion, variant arms and `with` binding remain separate work.
+Variant arms and `with` binding remain separate work.
+
+
+### Receiver-aware member completion
+
+The existing provider completion API now suggests only the record fields of an
+explicit receiver: `item.`, `items[i].`, `node^.`, and mixed selector chains.
+Partial names such as `node^.Va` use the same policy. Aliases and parameter types
+resolve in their declaration scope. Invalid or unresolved receivers return no
+member candidates; ordinary lexical completion remains available elsewhere.
+
+The query consumes native Earley prefix fragments and shares the field-navigation
+projection. It performs a fresh prefix recognition when completion is requested;
+it does not claim incremental completion work or a complete Pascal type checker.
+Earlier syntax errors can prevent a trustworthy receiver witness.

@@ -35,7 +35,9 @@ struct PascalRecordNavigationTests {
         #expect(analysis.tokens.first { $0.range.location == leftUse }?.classification == "field")
         #expect(analysis.tokens.first { $0.range.location == firstField }?.modifiers == ["declaration"])
         let completion = try await session.completions(at: map.position(of: leftUse))
-        #expect(!completion.contains { $0.label == "Other" }) // Members do not leak into lexical scope.
+        #expect(completion.map(\.label) == ["Other", "Value"])
+        let lexical = try await session.completions(at: map.position(of: offset("Value := a.Other", in: source)))
+        #expect(!lexical.contains { $0.label == "Other" }) // Members do not leak into lexical scope.
         let encoded = try await session.semanticTokens()
         let fieldType = try #require(ToolingSemanticTokenType.allCases.firstIndex(of: .field))
         #expect(stride(from: 3, to: encoded.data.count, by: 5).filter { encoded.data[$0] == fieldType }.count == 6)
