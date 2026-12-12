@@ -66,7 +66,9 @@ second consumer-facing diagnostic or range model.
   remain future Pascal-owned work. Fixed record fields support definition,
   references, hover and semantic tokens through the shared index; aliases,
   inline/nested records and record-typed parameters are included. Variant arms,
-  `with` bindings, array/pointer traversal and member completion are excluded.
+  `with` bindings and member completion are excluded. Array indexing and explicit
+  pointer dereferencing now carry the receiver shape through field chains;
+  index types/bounds, allocation and pointer safety are not checked.
   Field bindings can use successfully recovered forests through shared Parser
   source mapping. Unrecoverable/lexical failures still clear them. Unresolved
   names are not diagnosed yet.
@@ -184,3 +186,19 @@ terminal-renaming trial verifies that changing declaration and block terminal
 names needs no Swift scope update. Recognition of the language profile is
 unchanged by factoring the eleven role rules. The implementation uses the new
 additive API in Earley-Parser 0.10.4; its minimum is declared in Package.swift.
+
+## Typed-access navigation trial
+
+The existing record projection also follows `items[i].Value`, `node^.Value`,
+multidimensional/nested arrays and mixed chains such as `pointers[i]^.Next^.Value`
+or `pointerToArray^[i].Value`. Named targets stay lazy, so forward and recursive
+record pointers do not require eager type expansion. Alias lookup still uses the
+type annotation's declaration scope, with cycle detection.
+
+`index_selector`, `field_selector` and `dereference_selector` are grammar roles;
+there is no source-text selector parser. Each index expression consumes one
+array dimension; grouped `[i,j]` and successive `[i][j]` selectors use the same
+transition. A wrong selector kind, too many/few indices before a field, unknown
+receiver or alias cycle produces no field target. This is navigation policy,
+not index-expression checking, bounds checking, nil analysis or execution.
+Member completion, variant arms and `with` binding remain separate work.

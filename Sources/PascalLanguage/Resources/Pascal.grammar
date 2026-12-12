@@ -171,9 +171,10 @@ set_constructor     = LEFT_BRACKET
                       [ element_description { COMMA element_description } ] RIGHT_BRACKET ;
 element_description = expression [ RANGE expression ] ;
 variable            = identifier { component_selector } ;
-component_selector  = LEFT_BRACKET expression { COMMA expression } RIGHT_BRACKET
-                    | PERIOD identifier
-                    | CARET ;
+component_selector  = index_selector | field_selector | dereference_selector ;
+index_selector      = LEFT_BRACKET expression { COMMA expression } RIGHT_BRACKET ;
+field_selector      = PERIOD identifier ;
+dereference_selector= CARET ;
 
 relational_operator = EQUAL | NOT_EQUAL | LESS | LESS_EQUAL | GREATER
                     | GREATER_EQUAL | IN ;

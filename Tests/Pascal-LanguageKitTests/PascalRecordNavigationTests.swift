@@ -84,8 +84,8 @@ struct PascalRecordNavigationTests {
         "type R = record Known: integer end; var x: R; Missing: integer; begin x.Missing := 1 end.",
         "type A = B; B = A; var x: A; Value: integer; begin x.Value := 1 end.",
         "type R = record Value, Value: integer end; var x: R; begin x.Value := 1 end.",
-        "type R = record Value: integer end; var x: array[1..2] of R; begin x[1].Value := 1 end.",
-        "type R = record Value: integer end; var x: ^R; begin x^.Value := 1 end."
+        "type R = record Value: integer end; var x: array[1..2] of R; begin x^.Value := 1 end.",
+        "type R = record Value: integer end; var x: ^R; begin x[1].Value := 1 end."
     ])
     func unresolvedOrUnsupportedSelectorsNeverGuessADeclaration(body: String) async throws {
         let source = "program Unsupported; " + body

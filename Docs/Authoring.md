@@ -194,3 +194,53 @@ SPPF expansion; it introduces no copied tokenization or parsing algorithm.
 Pascal **0.10.2** requires published Earley **0.10.4** and Language-Tooling
 **0.10.7**. Temporary consumer overrides are removed during standalone release
 verification; normal consumers use those public dependency requirements.
+
+## Step 3: typed access through arrays and pointers
+
+The existing record projection now has array element/dimension and lazy pointer
+shapes. `index_selector`, `field_selector` and `dereference_selector` name the
+three existing grammar alternatives. No syntax form, scanner, parser engine,
+public semantic DTO, shared runtime API or new file is needed for the feature.
+All source positions still pass through `PascalSyntax` and shared parser mapping.
+
+| Runtime budget | Before (0.10.2) | After |
+| --- | ---: | ---: |
+| `PascalRecordProjection.swift` | 138 | 172 |
+| Whole Pascal runtime | 1,476 | 1,510 |
+| Shared runtime changes | 0 | 0 |
+| ModEdit production changes | 0 | 0 |
+
+The **34 net Swift lines** include comments. The grammar resource grows from
+188 to 189 lines by factoring selector roles, preserving the accepted profile.
+Tests, documentation and the consumer example are separate from runtime counts.
+The declaration/scope projection and all public token/artifact contracts remain
+unchanged. This fits the bounded type-shape model; a general type checker is not
+introduced or hidden in another package.
+
+Each index expression consumes one array dimension. Grouped `[i,j]`, successive
+`[i][j]` and nested arrays share that transition. A caret consumes exactly one
+pointer layer. Named targets remain references to declaration-site annotations,
+so aliases preserve lexical scope and recursive record pointers are expanded
+only as explicit selectors request. Pure alias cycles stop at the existing cycle
+guard. Invalid selector kinds or insufficient/excessive indexing do not guess a
+field, even if an equally named ordinary variable exists.
+
+The tests cover provider definition/hover/references/classification, mixed
+field/array/pointer chains, parameters, forward/recursive pointers, type
+shadowing, invalid arity/kinds, source-mapped recovery, terminal renaming and
+incremental/fresh rebinding after type and Unicode edits. The consumer example
+is ModEdit's `Examples/PascalTrial/TypedAccess.pas`.
+
+Limits: index types/values/bounds, initialization, nil safety and pointer runtime
+validity are not checked. Navigation follows the authored receiver type. There
+is no implicit dereference or member completion; variants, `with`, function-result
+receivers and full Pascal type semantics remain separate work. Step 4 should
+reuse this receiver-shape policy for completion rather than building a second
+resolver over source text.
+
+Step 3 validation: **55 kit tests** and **431 editor tests** pass with the staged
+Pascal candidate, including the existing Go to Definition command. The new kit
+matrix adds six test functions (156 physical lines) and the consumer test/example
+are tracked separately from the 34-line runtime addition. Normal standalone
+adoption uses Pascal 0.10.3; no shared API release is needed. Consumer override
+removal and public-dependency verification accompany the release.

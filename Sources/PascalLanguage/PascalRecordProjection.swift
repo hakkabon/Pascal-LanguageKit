@@ -7,9 +7,11 @@ import Parser
 /// to reconstruct declarations or selector boundaries. Unsupported type shapes
 /// deliberately produce no binding rather than guessing an equally named field.
 struct PascalRecordProjection {
-    private enum Shape {
+    private indirect enum Shape {
         case record(String)
         case named(Int)
+        case array(element: Shape, dimensions: Int)
+        case pointer(Shape)
     }
     private(set) var symbols: [PascalSymbol] = []
     private(set) var scopes: [ToolingScope] = []
@@ -33,7 +35,19 @@ struct PascalRecordProjection {
             guard roots.count == 1, let root = roots.first else { return nil }
             if root.label == "record_type", let token = syntax.token(root.leftExtent) { return .record(token.id) }
             if root.label == "type_identifier", let index = syntax.originalIndex(root.leftExtent) { return .named(index) }
-            return nil // Arrays, pointers and variant selection are separate trials.
+            if root.label == "pointer_type",
+               let name = syntax.parts(root, stoppingAt: ["type_identifier"]).first,
+               let index = syntax.originalIndex(name.leftExtent) { return .pointer(.named(index)) }
+            if root.label == "array_type" {
+                // Stop at the element type so its own array dimensions are not
+                // counted as dimensions of the containing array.
+                let parts = syntax.parts(root, stoppingAt: ["simple_type", "type"])
+                let dimensions = parts.filter { $0.label == "simple_type" }.count
+                guard dimensions > 0, let element = parts.first(where: { $0.label == "type" }),
+                      let value = shape(element) else { return nil }
+                return .array(element: value, dimensions: dimensions)
+            }
+            return nil // Sets, files, variants and other type policy stay outside this trial.
         }
         for record in syntax.nodes("record_type") {
             guard let recordToken = syntax.token(record.leftExtent), let range = syntax.range(record) else { continue }
@@ -88,18 +102,18 @@ struct PascalRecordProjection {
                 $0.name.lowercased() == token.lexeme.lowercased()
             }
         }
-        func recordType(_ initial: Shape?) -> String? {
+        func resolved(_ initial: Shape?) -> Shape? {
             var current = initial
             var visited: Set<String> = []
             while let value = current {
                 switch value {
-                case .record(let identity): return identity
                 case .named(let index):
                     // Resolve at the type annotation, not the field access:
                     // a routine-local type must not retarget a global alias.
                     guard let symbol = visible(index), symbol.kind == .type,
                           visited.insert(symbol.id.rawValue).inserted else { return nil }
                     current = types[symbol.id.rawValue]
+                default: return value
                 }
             }
             return nil
@@ -111,21 +125,41 @@ struct PascalRecordProjection {
                   let symbol = visible(baseIndex),
                   symbol.kind == .variable || symbol.kind == .parameter else { continue }
             var current = types[symbol.id.rawValue]
-            for selector in parts.dropFirst() {
-                // An array selector has expression children; a field selector
-                // has an identifier. Let the grammar distinguish them, even
-                // when its PERIOD token was inserted by recovery.
-                guard let name = syntax.parts(selector, stoppingAt: ["identifier", "expression"]).first,
-                      name.label == "identifier", let nameIndex = syntax.originalIndex(name.leftExtent),
-                      let owner = recordType(current) else { break }
-                let matches = members[owner, default: []].filter {
-                    $0.name.lowercased() == tokens[nameIndex].lexeme.lowercased()
+            selectors: for selector in parts.dropFirst() {
+                let roles = syntax.parts(selector, stoppingAt: [
+                    "field_selector", "index_selector", "dereference_selector"])
+                guard roles.count == 1, let role = roles.first else { break }
+                switch role.label {
+                case "field_selector":
+                    guard let name = syntax.parts(role, stoppingAt: ["identifier"]).first,
+                          let nameIndex = syntax.originalIndex(name.leftExtent),
+                          case .record(let owner)? = resolved(current) else { break selectors }
+                    let matches = members[owner, default: []].filter {
+                        $0.name.lowercased() == tokens[nameIndex].lexeme.lowercased()
+                    }
+                    guard matches.count == 1, let field = matches.first else { break selectors }
+                    bindings[nameIndex, default: []].insert(field.id)
+                    current = types[field.id]
+                case "index_selector":
+                    let indices = syntax.parts(role, stoppingAt: ["expression"])
+                    guard !indices.isEmpty else { break selectors }
+                    // Consume one dimension per authored expression. This also
+                    // handles nested arrays and mixed [i,j]/[i][j] access. Bounds
+                    // and index-expression types are not checked here.
+                    for _ in indices {
+                        guard case .array(let element, let dimensions)? = resolved(current) else { break selectors }
+                        current = dimensions == 1 ? element : .array(element: element, dimensions: dimensions - 1)
+                    }
+                case "dereference_selector":
+                    guard case .pointer(let target)? = resolved(current) else { break selectors }
+                    // Leave named targets lazy: recursive record pointers are
+                    // followed only as many times as explicit selectors request.
+                    current = target
+                default: break selectors
                 }
-                guard matches.count == 1, let field = matches.first else { break }
-                bindings[nameIndex, default: []].insert(field.id)
-                current = types[field.id]
             }
         }
+
         // A packed forest can contain alternatives. Publish a reference only
         // when all projected bindings for its token agree; never pick a branch.
         references = bindings.keys.sorted().compactMap { index in
