@@ -70,7 +70,9 @@ lexical {
 }
 
 program             = program_heading block PERIOD ;
-program_heading     = PROGRAM identifier [ LEFT_PAREN identifier_list RIGHT_PAREN ] SEMICOLON ;
+program_heading     = program_introduction [ LEFT_PAREN program_file_names RIGHT_PAREN ] SEMICOLON ;
+program_file_names  = identifier_list ;
+program_introduction= PROGRAM identifier ;
 block               = declaration_part compound_statement ;
 identifier_list     = identifier { COMMA identifier } ;
 
@@ -80,16 +82,19 @@ declaration_part    = [ constant_def_part ]
                       { procedure_or_function_declaration } ;
 
 constant_def_part   = CONST constant_definition SEMICOLON { constant_definition SEMICOLON } ;
-constant_definition = identifier EQUAL constant ;
+constant_definition = constant_name EQUAL constant ;
+constant_name       = identifier ;
 constant            = [ PLUS | MINUS ] ( unsigned_number | constant_identifier )
                     | STRING_LITERAL ;
 
 type_def_part       = TYPE type_definition SEMICOLON { type_definition SEMICOLON } ;
-type_definition     = identifier EQUAL type ;
+type_definition     = type_name EQUAL type ;
+type_name           = identifier ;
 type                = simple_type | structured_type | pointer_type ;
 simple_type         = subrange_type | enumerated_type | type_identifier ;
 subrange_type       = constant RANGE constant ;
-enumerated_type     = LEFT_PAREN identifier_list RIGHT_PAREN ;
+enumerated_type     = LEFT_PAREN enumerator_names RIGHT_PAREN ;
+enumerator_names    = identifier_list ;
 
 structured_type     = [ PACKED ] ( array_type | record_type | set_type | file_type ) ;
 array_type          = ARRAY LEFT_BRACKET simple_type { COMMA simple_type }
@@ -97,7 +102,8 @@ array_type          = ARRAY LEFT_BRACKET simple_type { COMMA simple_type }
 record_type         = RECORD field_list END ;
 field_list          = [ fixed_part ] [ SEMICOLON variant_part ] [ SEMICOLON ] ;
 fixed_part          = record_section { SEMICOLON record_section } ;
-record_section      = identifier_list COLON type ;
+record_section      = field_names COLON type ;
+field_names         = identifier_list ;
 variant_part        = CASE tag_field type_identifier OF variant { SEMICOLON variant } ;
 tag_field           = [ identifier COLON ] ;
 variant             = case_label_list COLON LEFT_PAREN field_list RIGHT_PAREN ;
@@ -107,18 +113,23 @@ pointer_type        = CARET type_identifier ;
 
 variable_decl_part  = VAR variable_declaration SEMICOLON
                       { variable_declaration SEMICOLON } ;
-variable_declaration= identifier_list COLON type ;
+variable_declaration= variable_names COLON type ;
+variable_names      = identifier_list ;
 
 procedure_or_function_declaration =
                       ( procedure_declaration | function_declaration ) SEMICOLON ;
-procedure_declaration = PROCEDURE identifier [ formal_parameter_list ] SEMICOLON block ;
-function_declaration  = FUNCTION identifier [ formal_parameter_list ] COLON
+procedure_declaration = procedure_introduction [ formal_parameter_list ] SEMICOLON block ;
+procedure_introduction= PROCEDURE identifier ;
+function_declaration  = function_introduction [ formal_parameter_list ] COLON
                         type_identifier SEMICOLON block ;
+function_introduction = FUNCTION identifier ;
 formal_parameter_list = LEFT_PAREN formal_parameter_section
                         { SEMICOLON formal_parameter_section } RIGHT_PAREN ;
-formal_parameter_section = [ VAR ] identifier_list COLON type_identifier
-                         | PROCEDURE identifier [ formal_parameter_list ]
-                         | FUNCTION identifier [ formal_parameter_list ] COLON type_identifier ;
+formal_parameter_section = [ VAR ] parameter_names COLON type_identifier
+                         | PROCEDURE routine_parameter_name [ formal_parameter_list ]
+                         | FUNCTION routine_parameter_name [ formal_parameter_list ] COLON type_identifier ;
+parameter_names      = identifier_list ;
+routine_parameter_name = identifier ;
 
 compound_statement  = BEGIN statement_sequence END ;
 statement_sequence  = statement { SEMICOLON statement } ;

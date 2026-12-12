@@ -1,0 +1,196 @@
+# Authoring and maintaining the Pascal kit
+
+Start here when changing Pascal. The supported language is a compact core, not
+a claim of ISO/Free Pascal completeness. Its grammar and lexical rules have one
+owner: [Pascal.grammar](../Sources/PascalLanguage/Resources/Pascal.grammar).
+
+The reusable roadmap is in the sibling Incremental-Parsing checkout:
+[language-kit authoring guide](../../Incremental-Parsing/Docs/LanguageKitAuthoringGuide.md).
+That link is for the coordinated workspace. In an isolated checkout, use
+`Incremental-Parsing/Docs/LanguageKitAuthoringGuide.md` in that project's source.
+This guide is the worked Pascal file map and review, rather than a second copy
+of the generic roadmap.
+
+## Read in this order
+
+1. Read the grammar and [conformance examples](../Sources/PascalConformance).
+   They define the profile and examples an author can actually try.
+2. Read [PascalLanguageProvider.swift](../Sources/PascalLanguage/PascalLanguageProvider.swift)
+   for the services visible to editors and tools. The provider translates shared
+   contracts; it does not recognize Pascal syntax.
+3. For a binding change, read [PascalSemantics.swift](../Sources/PascalLanguage/PascalSemantics.swift),
+   then the grammar-role declaration index or record projection relevant to the change.
+4. Read the kit/lexer/parser adapters only when changing the artifact or runtime
+   boundary. Ordinary grammar edits should not require scanner or parser work.
+
+## What to edit
+
+| Change | Primary files | Validation |
+| --- | --- | --- |
+| Add a keyword, literal, comment form or production | `Resources/Pascal.grammar`, conformance examples | Accepted/rejected corpus, lexical losslessness, incremental/fresh comparison |
+| Change an existing syntactic form while keeping its semantic role | Grammar, a dialect test in `PascalAuthoringTrialTests` or `PascalRecordNavigationTests` | Recognition and existing binding queries still agree; no punctuation recognizer is added |
+| Add a declaration/scope rule | Semantic roles in `Pascal.grammar`, `PascalDeclarationIndex.swift`, scope tests | Shadowing, duplicates, routine boundaries and incomplete-document visibility |
+| Add a receiver/type/field rule | `PascalRecordProjection.swift`, semantic tests | Real-source definition/reference targets, aliases, ambiguity and unresolved cases |
+| Change repair preference or literal spelling policy | `pascalRecoveryCandidates` in `PascalParser.swift`, `PascalRecovery.swift` | Repairs link to diagnostics and apply to original source; terminal identity/spelling comes from the grammar |
+| Change token classification | The single `providerTokens` path in `PascalLanguageProvider.swift` | Editor tokens and encoded semantic tokens agree, including multiline/Unicode input |
+| Change the public token representation | `PascalLexer.swift` and the callers of that public API | Treat as an intentional compatibility change; scanner/restart logic remains in Lexer |
+| Change engine selection or native parser lifecycle | `PascalParser.swift` | Live, recovered, rejected and reset behavior; source mapping and reuse evidence |
+
+Examples already tested: making empty actual parameter lists optional changes
+two EBNF fragments without changing runtime Swift; changing the record-section
+separator in an isolated dialect preserves field navigation without adding a
+Swift syntax branch. The bundled grammar remains unchanged by these tests.
+Semantic projections do depend on role names such as `record_section`, `variable`
+and `component_selector`. Renaming a semantic role requires a reviewed projection
+update. New lexical categories may require classification policy too; the kit
+does not promise every language extension is grammar-only.
+
+Editing the bundled grammar resource requires rebuilding the kit and relaunching
+its host. This guide does not claim live Pascal grammar hot reload in ModEdit.
+Grammar-mode experiments can validate syntax/examples independently; changing a
+semantic role still needs the corresponding language projection and tests.
+
+## Ownership audit and code budget
+
+These counts are physical runtime Swift lines including comments and public
+value types. Tests, grammar, documentation and metadata are reported separately.
+The baseline is published Pascal-LanguageKit 0.10.1 (`30e54c4`).
+
+| Runtime file | Before | After | Responsibility and review finding |
+| --- | ---: | ---: | --- |
+| `PascalLanguageKit.swift` | 194 | 194 | Grammar loading/validation, artifact DTOs and identity; mostly adapter work with strict validation/compatibility requirements |
+| `PascalLexer.swift` | 195 | 172 | Public typed token/element values and one projection into shared Lexer; full and incremental paths now use the same facade |
+| `PascalParser.swift` | 309 | 311 | Engine adapter, lifecycle, parse contracts and Pascal repair preference; one lowered grammar now configures live and recovery paths |
+| `PascalLanguageProvider.swift` | 269 | 216 | Descriptor, queries and token classification; the duplicate semantic-token classifier is removed |
+| `PascalSemantics.swift` | 184 | 184 | Binding/reference model and projection into shared `ToolingSemanticIndex` |
+| `PascalDeclarationIndex.swift` | 201 | 201 | Tolerant ordinary scopes/declarations; still the main syntax/semantics maintenance risk |
+| `PascalRecordProjection.swift` | 186 | 186 | Forest-driven record/type/member policy using original-source identities |
+| `PascalRecovery.swift` | 66 | 66 | Grammar-derived concrete repair text, spacing and diagnostic links |
+| **Total** | **1,604** | **1,530** | **74 net lines removed; no new shared runtime code** |
+
+The eight-file runtime is still not grammar-only. Four pipeline/API files total
+893 lines after consolidation; those mix public compatibility values, validation,
+engine lifecycle and language policy. Calling them all Pascal semantics or all
+boilerplate would be misleading. Moving them to a new package without reducing
+concepts would not settle the maintenance question.
+
+This increment removes three concrete sources of drift:
+
+- Cold lexing constructs a fresh `PascalIncrementalTokenizer`, so both entry
+  points use Lexer's `GrammarLanguageTokenizer` and the same typed projection.
+  Pascal no longer maintains its own separate full-scan projection path.
+- Editor tokens and semantic tokens share one classification path. Existing
+  `Language-Tooling` 0.10.7 handles LSP encoding, multiline splitting and UTF-16
+  widths. The package minimum now accurately names that already-public API.
+- The lowered engine grammar is built once per `PascalParser`, then supplied to
+  both the live session and the recovery recognizer. No parser state/recovery
+  algorithm is reimplemented in the kit.
+
+The old semantic-token path dropped multiline comments because the basic encoder
+accepts single-line tokens. The shared provider encoder fixes that while retaining
+the provider's declaration and field classifications. This is a small observable
+correction, not just a file reorganization.
+
+## Remaining consolidation opportunities
+
+| Candidate | Evidence and proposed boundary | Condition before implementation |
+| --- | --- | --- |
+| Ordinary scope/declaration structure | The 201-line walk still interprets Pascal tokens. Step 2 should derive structure from grammar-owned syntax and mapped recovery, reducing this walk while preserving incomplete-document behavior | Preserve the existing scoped and recovered examples; do not add a parallel declaration parser |
+| Semantic-query adapter | Pascal and PL/0 both translate offsets, semantic-index results and document URIs for definition/hover/references. A small Language-Tooling adapter may be useful | Compare both real providers, their cancellation/revision behavior and error semantics; migrate both in a measured change before claiming reuse |
+| Compiled artifact boundary | Pascal's validated portable DTOs are converted back to engine Grammar types. Pascal/PL0/YAML/AsciiDoc all use Grammar's reader/lowering, but their validation and public APIs differ | Inventory callers and identity compatibility; prototype the smallest Grammar-owned validated compilation result with two consumers. Do not move all 194 Pascal lines wholesale |
+| Public lexical wrappers | Typed values and projections preserve Pascal's published token API. Lexer already owns execution, restart and convergence | Change only with a demonstrated simpler author API and an explicit compatibility migration; no second scanner, macro layer or new generic framework is needed now |
+
+These are proposals, not implemented shared facilities. No generic token/parser
+package changes, new repo or public Pascal API removals are part of Step 1.
+Stable artifact fingerprints, grammar productions and semantic behavior are
+preserved, apart from the documented multiline semantic-token correction.
+
+## Recovery and editing invariants to keep visible
+
+- Source edits and query ranges use original-source UTF-16 coordinates.
+- A recovered forest uses repaired token indices. Translate through shared
+  `Parser.ParseRecoverySourceMap`; synthetic tokens have anchors but no original
+  identifier identity.
+- Recovery has the existing two-edit/2,000-state bound. Lexical failure, rejected
+  recovery, ambiguity or an unsupported receiver shape may make navigation
+  unavailable; keep old targets cleared.
+- Mapped declaration bounds stop a missing record END from swallowing later
+  variables. They do not make the ordinary scope walk a complete Pascal model.
+- Semantic reuse measurements count retained identities. Analysis is still
+  recomputed; this is not a claim of avoided semantic computation.
+
+## Validate a change and make the next decision
+
+Run `swift test` in this package. For a targeted edit, the authoring, scope and
+record test suites are named for the behavior they cover. Review source targets
+and diagnostics after break/repair edits, not only successful recognition.
+
+For editor integration, the example is ModEdit's
+`Examples/PascalTrial/Records.pas`; its `PascalEditorTrialTests` include the existing
+Go to Definition command with a visible syntax problem. A temporary SwiftPM
+editable dependency can validate a candidate. Remove that override after testing;
+normal consumer builds keep public dependency requirements. Publication is a
+separate reviewed action, not an automatic consequence of passing tests.
+
+Step 1 passes the bounded consolidation gate: 74 runtime lines are removed,
+classification and lexical ownership are clearer, and no new framework is
+introduced. The larger maintenance verdict is still open. Step 2 must address
+ordinary scope/declaration structure before more record/type cases are added.
+
+Validation for this consolidation: all **38 kit tests** pass using public
+dependencies. Two focused tests cover multiline CRLF/Unicode semantic tokens and
+a single custom grammar across clean/recovered/rejected requests. The existing
+**5 ModEdit Pascal trial tests** also pass against this candidate, including the
+syntax-error navigation cases. The temporary consumer override is removed and
+its public lock remains unchanged. The Step 1 changes were not published separately; Pascal 0.10.2 bundles this
+compatible consolidation with the grammar-driven scope migration below.
+
+## Step 2: ordinary declarations and scopes
+
+This section supersedes the ordinary-token-walk risk recorded in the Step 1
+snapshot above. The 201-line recognizer is replaced by a 128-line grammar-role
+projection. `PascalSyntax` (60 lines) is shared by ordinary and record projections;
+its cost is included in the runtime total. Records shrink from 186 to 138 lines
+as duplicate mapped-forest access is removed. The Step 2 total is 1,476 runtime
+lines, compared with Step 1's 1,530. Grammar roles add eleven resource lines.
+
+The eleven named roles cover program/routine introductions, constant/type/
+variable names, value/higher-order parameter names, and excluded field/enum/
+program-file names. All are in the authored grammar; none is a keyword scanner. They
+factor existing productions without adding accepted language constructs. Other
+existing roles identify constants, types, variables and complete routine bodies.
+A test renames declaration/block keyword terminals while keeping navigation and
+scope structure, proving the projection has no parallel terminal-driven parser.
+
+Unfinished programs use completed source islands from native Earley recognition.
+They retain real declaration names and provisional routine scopes through EOF;
+a completed body provides the exact close boundary, including mapped recovery.
+Partial optional signatures can have shorter completed alternatives. An enclosing
+completed parameter list is required to trust a higher-order signature's end;
+otherwise later provisional names are conservatively hidden. Names inside nested
+signatures never become outer routine parameters.
+
+This is a scope projection, not a complete semantic/type checker. Ordinary
+reference role classification remains a small language policy over token kinds
+and the shared lexical index. Lexical errors retain only grammar-recognized prefix declarations. Rejected syntax
+uses an additional clean native prefix pass after the existing bounded recovery
+attempt; that is not incremental semantic computation or an unlimited repair
+search. Completed islands do not authorize record navigation on an unrecoverable
+document. Source maps and public DTOs remain the shared boundary.
+
+Shared runtime change: Earley adds 15 net lines to expose selected completed
+SPPF roots through the same recognizer/extractor used for ordinary parsing. No
+new Parser or Language-Tooling runtime API, framework or repository is added.
+Step 2's net runtime change across Pascal and Earley is -39 lines. The remaining
+ordinary scope implementation is visibly language policy, rather than syntax
+recognition moved into another kit file.
+
+Step 2 validation: **49 Pascal tests** pass, including retained scoped/recovered
+behavior and new terminal-renaming, incomplete-heading, nested-routine,
+higher-order-signature, repaired-scope-close and duplicate-ordering cases.
+The native Earley suite passes **70 tests**, and the staged ModEdit integration
+passes **430 tests**. Native completed-rule extraction shares the recognizer and
+SPPF expansion; it introduces no copied tokenization or parsing algorithm.
+Pascal **0.10.2** requires published Earley **0.10.4** and Language-Tooling
+**0.10.7**. Temporary consumer overrides are removed during standalone release
+verification; normal consumers use those public dependency requirements.

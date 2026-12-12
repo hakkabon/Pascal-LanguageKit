@@ -99,20 +99,12 @@ struct PascalIncrementalSemanticAnalyzer {
         tokens: [PascalToken],
         forest: ParseForestSnapshot? = nil,
         sourceMap: ParseRecoverySourceMap? = nil,
+        declarationForest: ParseForestSnapshot? = nil,
         reusingPrevious: Bool
     ) -> PascalSemanticModel {
         let significant = tokens.filter { !$0.isEndOfInput }
-        // Grammar-derived declaration bounds keep an inserted record END from
-        // causing the existing tolerant scope walk to consume later variables.
-        let declarationSpans: [Range<Int>] = (forest?.nodes ?? []).compactMap { node in
-            guard node.kind == .symbol,
-                  node.label == "type_definition" || node.label == "variable_declaration" else { return nil }
-            if let sourceMap {
-                return sourceMap.originalTokenExtent(leftExtent: node.leftExtent, rightExtent: node.rightExtent)
-            }
-            return node.leftExtent..<node.rightExtent
-        }
-        let declarations = PascalDeclarationIndex(tokens: significant, declarationSpans: declarationSpans)
+        let declarations = PascalDeclarationIndex(tokens: significant,
+            forest: forest ?? declarationForest, sourceMap: forest == nil ? nil : sourceMap)
         let records = PascalRecordProjection(forest: forest, sourceMap: sourceMap, tokens: significant, declarations: declarations)
         let symbols = declarations.symbols + records.symbols
         let symbolsByID = Dictionary(uniqueKeysWithValues: symbols.map { ($0.id, $0) })

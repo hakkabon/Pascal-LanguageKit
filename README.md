@@ -3,6 +3,10 @@
 An external language kit used to validate the Incremental Parsing platform with
 a language developed independently of PL/0.
 
+**Changing this kit? Start with the [authoring guide and maintenance review](Docs/Authoring.md).**
+It maps language changes to files, reports the code budget and links the generic
+language-kit roadmap in Incremental-Parsing.
+
 The current grammar is a compact but substantial Pascal core. It includes
 constants and types, arrays, records, sets, files and pointers, variables,
 procedures and functions, structured statements, designators, sets and
@@ -28,9 +32,9 @@ trivia BRACE_COMMENT = blockComment("{", "}");
 The artifact validates its start symbol, every production terminal, duplicate
 rules, and unused significant lexical rules during package initialization.
 
-The provider adopts `Language-Tooling` directly. Its semantic trial indexes
-program, constant, type, variable, parameter, procedure, and function declarations from the stable grammar-derived token
-stream. Routine scopes support nested declarations, outer-name capture,
+The provider adopts `Language-Tooling` directly. Its semantic trial projects
+program, constant, type, variable, parameter, procedure, and function declarations
+from named grammar roles and mapped native syntax. Routine scopes support nested declarations, outer-name capture,
 case-insensitive shadowing, and scope-local duplicate diagnostics. The shared
 tooling index now drives symbol-aware completion, definition, references, hover, and semantic
 tokens, while stable lexer identities publish incremental binding reuse.
@@ -89,8 +93,9 @@ definition, references, hover, or semantic tokens through the same
 parameters and the local `count` are visible. At the main program body, routine
 locals and parameters are absent from completion.
 
-The semantic walk projects declaration boundaries from grammar-derived tokens;
-syntax recognition, repair search, and native chart reuse stay in Earley. It
+The semantic projection derives declaration and scope boundaries from grammar
+roles; syntax recognition, repair search, completed-fragment extraction and
+native chart reuse stay in Earley. It
 also tolerates incomplete routine bodies and a missing heading semicolon.
 Queries and shadowing use the shared `ToolingSemanticIndex`. No editor or
 parser infrastructure is introduced into the kit.
@@ -156,3 +161,26 @@ names and known receiver bindings. Lexical errors, budget exhaustion and
 unsupported type/selector forms still yield no field target; previous targets
 are never retained as a fallback. Recovered bindings describe the chosen repair,
 not a guarantee of the author's intended program.
+
+## Grammar-driven ordinary scopes
+
+The Step 2 candidate removes the ordinary declaration token walk. The authored
+grammar names program/routine introductions, value-parameter names and routine
+parameter names. Declarations, duplicate checks, nested scope parentage and
+closed routine boundaries are projected from these roles. Record and ordinary
+projections share `PascalSyntax` for forest traversal and original-source mapping.
+
+When bounded recovery cannot complete a document, Earley's `availableSyntax`
+returns requested completed grammar islands up to the first error or EOF. A
+real routine introduction can retain a provisional scope through EOF. Partial
+optional signatures need an enclosing completed parameter-list witness before
+their end is trusted; otherwise nested signature names stay hidden. This uses
+one extra clean native prefix pass on rejected syntax, not a second recognizer.
+Lexer errors bound ordinary evidence to the recognized source prefix. Partial islands preserve ordinary
+scopes but do not authorize record navigation after unrecoverable syntax.
+
+The grammar's semantic role names are now an explicit authoring contract. A
+terminal-renaming trial verifies that changing declaration and block terminal
+names needs no Swift scope update. Recognition of the language profile is
+unchanged by factoring the eleven role rules. The implementation uses the new
+additive API in Earley-Parser 0.10.4; its minimum is declared in Package.swift.

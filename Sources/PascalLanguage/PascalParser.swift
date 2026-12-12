@@ -28,6 +28,9 @@ public struct PascalParseResult: Sendable, Equatable {
     // shared semantics; repaired token indices never masquerade as source IDs.
     var semanticForest: ParseForestSnapshot? = nil
     var semanticSourceMap: ParseRecoverySourceMap? = nil
+    // Completed original-source islands retain ordinary scopes when recovery
+    // fails. They do not authorize record navigation or claim parse success.
+    var declarationForest: ParseForestSnapshot? = nil
 }
 
 /// Generalized parser for the Pascal trial. Pascal's overlapping designators
@@ -37,11 +40,15 @@ public struct PascalParseResult: Sendable, Equatable {
 public final class PascalParser: @unchecked Sendable {
     public let languageKit: PascalLanguageKit
     private let incrementalSession: EarleyIncrementalSession
+    private let recoveryParser: Earley_Parser.EarleyParser
 
     public init(languageKit: PascalLanguageKit = .bundled) {
         self.languageKit = languageKit
-        incrementalSession = EarleyIncrementalSession(
-            grammar: ecosystemGrammar(languageKit.artifact))
+        // Both execution paths consume this single lowered grammar. Keeping
+        // engine configuration here avoids rebuilding a second copy per edit.
+        let grammar = ecosystemGrammar(languageKit.artifact)
+        incrementalSession = EarleyIncrementalSession(grammar: grammar)
+        recoveryParser = Earley_Parser.EarleyParser(grammar: grammar)
     }
 
     public func parse(
@@ -50,6 +57,13 @@ public final class PascalParser: @unchecked Sendable {
         incrementalRequest: Bool = false
     ) -> PascalParseResult {
         guard lexed.diagnostics.isEmpty else {
+            // Retain grammar evidence before a lexer error (for example an
+            // unfinished string in a body), never declarations guessed after it.
+            let boundary = lexed.diagnostics.map(\.range.location).min() ?? 0
+            let prefix = lexed.tokens.prefix { !$0.isEndOfInput && $0.range.upperBound <= boundary }
+            let fragments = try? recoveryParser.availableSyntax(
+                stream: PascalTokenStream(source: source, tokens: Array(prefix)),
+                rules: PascalDeclarationIndex.fragmentRules)
             return PascalParseResult(
                 accepted: false,
                 recovered: false,
@@ -57,17 +71,16 @@ public final class PascalParser: @unchecked Sendable {
                 recoveryEdits: [],
                 metrics: .init(
                     configurationCount: 0,
-                    forestNodeCount: 0,
+                    forestNodeCount: fragments?.nodes.count ?? 0,
                     recoverySearchStates: 0,
                     evidence: parserEvidence(
                         incrementalRequest: incrementalRequest,
-                        rebuilt: 0)))
+                        rebuilt: 0)),
+                declarationForest: fragments)
         }
 
         do {
             let stream = try PascalTokenStream(source: source, tokens: lexed.tokens)
-            let parser = Earley_Parser.EarleyParser(
-                grammar: ecosystemGrammar(languageKit.artifact))
             if let live = try? incrementalSession.parse(
                 stream: stream,
                 tokenIdentities: stream.tokens.map {
@@ -87,12 +100,14 @@ public final class PascalParser: @unchecked Sendable {
                     semanticForest: snapshot)
             }
             incrementalSession.reset()
-            let recovery = try parser.parseRecovering(
+            let recovery = try recoveryParser.parseRecovering(
                 stream: stream,
                 insertionCandidates: pascalRecoveryCandidates(languageKit.artifact),
                 policy: .init(maximumEditCost: 2, maximumExploredStates: 2_000))
             let result = recovery.parseResult
             let snapshot = try result?.sppfGraph?.portableSnapshot()
+            let fragments = snapshot == nil ? try recoveryParser.availableSyntax(
+                stream: stream, rules: PascalDeclarationIndex.fragmentRules) : nil
             return PascalParseResult(
                 accepted: recovery.status == .accepted,
                 recovered: recovery.status == .recovered,
@@ -102,13 +117,14 @@ public final class PascalParser: @unchecked Sendable {
                 recoveryEdits: recovery.recoveryEdits.map(pascalRecoveryEdit),
                 metrics: .init(
                     configurationCount: result?.bsr.count ?? 0,
-                    forestNodeCount: snapshot?.nodes.count ?? 0,
+                    forestNodeCount: snapshot?.nodes.count ?? fragments?.nodes.count ?? 0,
                     recoverySearchStates: recovery.exploredStates,
                     evidence: parserEvidence(
                         incrementalRequest: incrementalRequest,
                         rebuilt: stream.count + 1)),
                 semanticForest: snapshot,
-                semanticSourceMap: recovery.sourceMap)
+                semanticSourceMap: recovery.sourceMap,
+                declarationForest: fragments)
         } catch {
             return PascalParseResult(
                 accepted: false,
@@ -168,6 +184,7 @@ public actor PascalLanguageSession {
         let semantics = semanticAnalyzer.analyze(
             revision: snapshot.revision, tokens: lexing.lexed.tokens,
             forest: parsing.semanticForest, sourceMap: parsing.semanticSourceMap,
+            declarationForest: parsing.declarationForest,
             reusingPrevious: incrementalRequest && lexing.metrics.incremental)
         previousRevision = snapshot.revision
         return PascalAnalysis(

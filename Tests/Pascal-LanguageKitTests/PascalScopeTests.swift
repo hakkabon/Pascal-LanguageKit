@@ -132,12 +132,11 @@ struct PascalScopeTests {
         #expect(edited.semantics.diagnostics == clean.semantics.diagnostics)
     }
 
-    @Test func incompleteRoutineKeepsParametersVisibleAtEndOfDocument() throws {
-        // Query the semantic projection directly to avoid conflating parser repair with binding.
+    @Test func incompleteRoutineKeepsParametersVisibleAtEndOfDocument() async throws {
+        // Exercise native completed grammar islands, not a token-walk fallback.
         let text = "program Demo; procedure P(value: integer); begin value := 1  "
-        let tokens = PascalLexer().tokenize(.init(text: text, revision: .init(1))).tokens
-        var analyzer = PascalIncrementalSemanticAnalyzer()
-        let model = analyzer.analyze(revision: .init(1), tokens: tokens, reusingPrevious: false)
+        let analysis = try await PascalLanguageSession().analyze(.init(text: text, revision: .init(1)))
+        let model = analysis.semantics
         #expect(model.toolingIndex.visibleSymbols(at: text.utf16.count).contains { $0.name == "value" })
     }
 

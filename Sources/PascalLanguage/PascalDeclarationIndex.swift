@@ -1,201 +1,128 @@
 import IncrementalParsing
 import LanguageTooling
+import Parser
 
-/// Projects Pascal declaration boundaries from the grammar-derived tokens.
-/// Earley remains responsible for syntax acceptance and recovery. This walk is
-/// deliberately tolerant of incomplete headings and blocks during editing.
+/// Binding policy over named grammar roles, including completed source islands
+/// in unfinished documents. No token cursor reconstructs declaration syntax.
 struct PascalDeclarationIndex {
+    static let fragmentRules: Set<String> = [
+        "program_introduction", "procedure_introduction", "function_introduction",
+        "procedure_declaration", "function_declaration", "constant_name", "type_name",
+        "variable_names", "field_names", "enumerator_names", "parameter_names", "routine_parameter_name",
+        "formal_parameter_section", "formal_parameter_list", "program_file_names", "record_type", "enumerated_type", "component_selector"
+    ]
     private struct Scope {
         let id: ToolingScopeID
-        let parent: ToolingScopeID?
         let start: Int
-        var end: Int
+        let end: Int
+        func contains(_ offset: Int) -> Bool { offset >= start && offset < end }
     }
+    let symbols: [PascalSymbol]
+    let excludedReferences: Set<Int>
+    let diagnostics: [PascalDiagnostic]
+    let scopes: [ToolingScope]
 
-    private let tokens: [PascalToken]
-    private let declarationSpans: [Range<Int>]
-    private var cursor = 0
-    private var scopeRecords: [Scope] = [
-        .init(id: .init("pascal:file"), parent: nil, start: 0, end: Int.max)
-    ]
-    private(set) var symbols: [PascalSymbol] = []
-    private(set) var excludedReferences: Set<Int> = []
-    private(set) var diagnostics: [PascalDiagnostic] = []
-    private var declaredNames: [ToolingScopeID: Set<String>] = [:]
-
-    var scopes: [ToolingScope] {
-        scopeRecords.map { scope in
-            .init(id: scope.id, parentID: scope.parent,
+    init(tokens: [PascalToken], forest: ParseForestSnapshot?, sourceMap: ParseRecoverySourceMap?) {
+        let file = Scope(id: .init("pascal:file"), start: 0, end: Int.max)
+        let syntax = PascalSyntax(forest: forest ?? .init(nodes: [], edges: [], roots: [], ambiguityNodes: []),
+                                  sourceMap: sourceMap, tokens: tokens)
+        var scopeRecords = [file]
+        var routines: [(Int, PascalSymbolKind)] = []
+        var seenRoutines: Set<String> = []
+        for (intro, declaration, kind) in [
+            ("procedure_introduction", "procedure_declaration", PascalSymbolKind.procedure),
+            ("function_introduction", "function_declaration", PascalSymbolKind.function)
+        ] {
+            for node in syntax.nodes(intro) {
+                guard let name = syntax.parts(node, stoppingAt: ["identifier"]).first,
+                      let index = syntax.originalIndex(name.leftExtent),
+                      seenRoutines.insert(tokens[index].id).inserted else { continue }
+                let token = tokens[index]
+                let bodies = syntax.nodes(declaration).filter { $0.leftExtent == node.leftExtent }
+                // One complete body gives an exact boundary. Otherwise a real
+                // introduction opens a provisional scope through document EOF.
+                let end = bodies.count == 1 ? syntax.range(bodies[0])?.upperBound ?? Int.max : Int.max
+                scopeRecords.append(.init(id: .init("pascal:scope:\(token.id)"), start: token.range.upperBound, end: end))
+                routines.append((index, kind))
+            }
+        }
+        func owner(at offset: Int) -> ToolingScopeID {
+            scopeRecords.filter { $0.contains(offset) }
+                .min { ($0.end - $0.start) < ($1.end - $1.start) }?.id ?? file.id
+        }
+        var projected: [PascalSymbol] = []
+        var excluded: Set<Int> = []
+        var issues: [PascalDiagnostic] = []
+        var declared: Set<Int> = []
+        func declare(_ index: Int, _ kind: PascalSymbolKind) {
+            guard declared.insert(index).inserted else { return }
+            let token = tokens[index], scope = owner(at: token.range.location)
+            projected.append(.init(id: "pascal-symbol:\(token.id)", name: token.lexeme,
+                kind: kind, declarationRange: token.range, scopeID: scope))
+            excluded.insert(index)
+        }
+        func declareNames(_ node: ParseForestNode, _ kind: PascalSymbolKind) {
+            for name in syntax.parts(node, stoppingAt: ["identifier", "type", "constant"]) where name.label == "identifier" {
+                if let index = syntax.originalIndex(name.leftExtent) { declare(index, kind) }
+            }
+        }
+        for (index, kind) in routines { declare(index, kind) }
+        for (rule, kind) in [("program_introduction", PascalSymbolKind.program),
+                             ("constant_name", .constant), ("type_name", .type),
+                             ("variable_names", .variable)] {
+            for node in syntax.nodes(rule) { declareNames(node, kind) }
+        }
+        // Higher-order signature-local names must not become parameters of the
+        // enclosing routine. A complete section supplies its boundary; an
+        // unfinished signature conservatively hides later provisional names.
+        var opaque: [Range<Int>] = []
+        for name in syntax.nodes("routine_parameter_name") {
+            guard let token = syntax.token(name.leftExtent),
+                  !opaque.contains(where: { $0.contains(token.range.location) }) else { continue }
+            let section = syntax.nodes("formal_parameter_section").filter {
+                $0.leftExtent <= name.leftExtent && $0.rightExtent >= name.rightExtent
+            }.max { ($0.rightExtent - $0.leftExtent) < ($1.rightExtent - $1.leftExtent) }
+            // Prefix islands can include a short optional-signature branch.
+            // Trust its end only after the enclosing parameter list completed.
+            let bounded = syntax.nodes("formal_parameter_list").contains {
+                $0.leftExtent <= name.leftExtent && $0.rightExtent >= name.rightExtent
+            }
+            let end = (bounded ? section.flatMap(syntax.range)?.upperBound : nil)
+                ?? scopeRecords.first { $0.id == owner(at: token.range.location) }?.end ?? Int.max
+            opaque.append(token.range.location..<end)
+            if let index = syntax.originalIndex(name.leftExtent) { declare(index, .parameter) }
+        }
+        for node in syntax.nodes("parameter_names") {
+            guard let start = syntax.range(node)?.location,
+                  !opaque.contains(where: { $0.contains(start) }) else { continue }
+            declareNames(node, .parameter)
+        }
+        for rule in ["record_type", "enumerated_type", "field_names", "enumerator_names", "program_file_names"] {
+            for node in syntax.nodes(rule) {
+                if let extent = syntax.originalExtent(node) { excluded.formUnion(extent) }
+            }
+        }
+        for (index, token) in tokens.enumerated() where opaque.contains(where: { $0.contains(token.range.location) }) {
+            excluded.insert(index)
+        }
+        for selector in syntax.nodes("component_selector") {
+            for name in syntax.parts(selector, stoppingAt: ["identifier", "expression"]) where name.label == "identifier" {
+                if let index = syntax.originalIndex(name.leftExtent) { excluded.insert(index) }
+            }
+        }
+        let ordered = projected.sorted { $0.declarationRange.location < $1.declarationRange.location }
+        var names: [ToolingScopeID: Set<String>] = [:]
+        for symbol in ordered where !names[symbol.scopeID, default: []].insert(symbol.name.lowercased()).inserted {
+            issues.append(.init(severity: .error, message: "Duplicate Pascal declaration '\(symbol.name)'.",
+                                range: symbol.declarationRange))
+        }
+        symbols = ordered
+        excludedReferences = excluded
+        diagnostics = issues
+        scopes = scopeRecords.sorted { ($0.start, $0.end) < ($1.start, $1.end) }.map { scope in
+            .init(id: scope.id, parentID: scope.id == file.id ? nil : owner(at: scope.start - 1),
                   range: .init(scope.start, scope.end),
-                  symbolIDs: symbols.filter { $0.scopeID == scope.id }.map { .init($0.id) })
+                  symbolIDs: ordered.filter { $0.scopeID == scope.id }.map { .init($0.id) })
         }
-    }
-
-    init(tokens: [PascalToken], declarationSpans: [Range<Int>] = []) {
-        self.tokens = tokens
-        self.declarationSpans = declarationSpans
-        if kind == "PROGRAM" {
-            cursor += 1
-            declare(.program, in: 0)
-            // Program file parameters are outside this semantic slice.
-            skipDeclaration()
-        }
-        _ = block(in: 0)
-    }
-
-    private var kind: String {
-        cursor < tokens.count ? tokens[cursor].kind.rawValue : ""
-    }
-
-    private mutating func declare(_ kind: PascalSymbolKind, in scope: Int) {
-        guard self.kind == "IDENTIFIER" else { return }
-        let token = tokens[cursor]
-        let scopeID = scopeRecords[scope].id
-        if !declaredNames[scopeID, default: []].insert(token.lexeme.lowercased()).inserted {
-            diagnostics.append(.init(
-                severity: .error,
-                message: "Duplicate Pascal declaration '\(token.lexeme)'.",
-                range: token.range))
-        }
-        symbols.append(.init(
-            id: "pascal-symbol:\(token.id)", name: token.lexeme, kind: kind,
-            declarationRange: token.range, scopeID: scopeID))
-        excludedReferences.insert(cursor)
-        cursor += 1
-    }
-
-    private mutating func block(in scope: Int) -> Bool {
-        while cursor < tokens.count {
-            switch kind {
-            case "CONST", "TYPE", "VAR":
-                let section = kind
-                cursor += 1
-                while kind == "IDENTIFIER" {
-                    let symbolKind: PascalSymbolKind = section == "CONST" ? .constant
-                        : section == "TYPE" ? .type : .variable
-                    declare(symbolKind, in: scope)
-                    if section == "VAR" {
-                        while kind == "COMMA" {
-                            cursor += 1
-                            guard kind == "IDENTIFIER" else { break }
-                            declare(.variable, in: scope)
-                        }
-                    }
-                    skipDeclaration()
-                }
-            case "PROCEDURE", "FUNCTION": routine(in: scope)
-            case "BEGIN":
-                return skipBody()
-            case "END", "PERIOD": return false
-            default: cursor += 1
-            }
-        }
-        return false
-    }
-
-    private mutating func routine(in parent: Int) {
-        let routineKind: PascalSymbolKind = kind == "FUNCTION" ? .function : .procedure
-        cursor += 1
-        guard kind == "IDENTIFIER" else { return }
-        let name = tokens[cursor]
-        declare(routineKind, in: parent)
-        let scope = scopeRecords.count
-        scopeRecords.append(.init(
-            id: .init("pascal:scope:\(name.id)"), parent: scopeRecords[parent].id,
-            start: name.range.upperBound, end: Int.max))
-        if kind == "LEFT_PAREN" { parameters(in: scope) }
-        // Includes the return type of a function, whose identifiers remain references.
-        skipDeclaration()
-        let complete = block(in: scope)
-        if complete && cursor > 0 {
-            scopeRecords[scope].end = tokens[cursor - 1].range.upperBound
-        }
-        if kind == "SEMICOLON" { cursor += 1 }
-    }
-
-    private mutating func parameters(in scope: Int) {
-        cursor += 1
-        while cursor < tokens.count && kind != "RIGHT_PAREN" {
-            let start = cursor
-            if kind == "VAR" { cursor += 1 }
-            if kind == "PROCEDURE" || kind == "FUNCTION" {
-                cursor += 1
-                declare(.parameter, in: scope)
-                // Higher-order signature bindings are not projected yet. Avoid
-                // binding signature-local names to unrelated surrounding symbols.
-                skipParameterSignature()
-            } else {
-                declare(.parameter, in: scope)
-                while kind == "COMMA" {
-                    cursor += 1
-                    guard kind == "IDENTIFIER" else { break }
-                    declare(.parameter, in: scope)
-                }
-                while cursor < tokens.count && kind != "SEMICOLON" && kind != "RIGHT_PAREN" {
-                    // A missing ')' should not swallow the following routine body.
-                    if kind == "BEGIN" || kind == "END" { return }
-                    cursor += 1
-                }
-            }
-            if kind == "SEMICOLON" { cursor += 1 }
-            if cursor == start { cursor += 1 }
-        }
-        if kind == "RIGHT_PAREN" { cursor += 1 }
-    }
-
-    private mutating func skipParameterSignature() {
-        var depth = 0
-        while cursor < tokens.count {
-            if depth == 0 && (kind == "SEMICOLON" || kind == "RIGHT_PAREN") { return }
-            if kind == "BEGIN" || kind == "END" { return }
-            if kind == "LEFT_PAREN" { depth += 1 }
-            if kind == "RIGHT_PAREN" { depth -= 1 }
-            excludedReferences.insert(cursor)
-            cursor += 1
-        }
-    }
-
-    private mutating func skipDeclaration() {
-        // A repaired missing END must not make this tolerant walk swallow the
-        // next declaration. The grammar supplies the stop boundary; we do not
-        // infer another Pascal declaration syntax from the erroneous tokens.
-        let syntaxEnd = declarationSpans.first { $0.contains(cursor - 1) }?.upperBound
-        var records = 0
-        var parentheses = 0
-        while cursor < tokens.count {
-            if let syntaxEnd, cursor >= syntaxEnd {
-                if kind == "SEMICOLON" { cursor += 1 }
-                return
-            }
-            if records == 0 && parentheses == 0 {
-                if kind == "SEMICOLON" { cursor += 1; return }
-                if ["BEGIN", "CONST", "TYPE", "VAR", "PROCEDURE", "FUNCTION", "END", "PERIOD"].contains(kind) {
-                    return
-                }
-            }
-            if kind == "RECORD" { records += 1 }
-            if kind == "END" && records > 0 { records -= 1 }
-            // Record fields and enumeration members need their own semantic model.
-            // Do not accidentally resolve their declaration names as local references.
-            if records > 0 || parentheses > 0 { excludedReferences.insert(cursor) }
-            if kind == "LEFT_PAREN" { parentheses += 1 }
-            if kind == "RIGHT_PAREN" { parentheses = max(0, parentheses - 1) }
-            cursor += 1
-        }
-    }
-
-    private mutating func skipBody() -> Bool {
-        var depth = 0
-        while cursor < tokens.count {
-            if kind == "BEGIN" || kind == "CASE" { depth += 1 }
-            if kind == "END" {
-                depth -= 1
-                cursor += 1
-                if depth == 0 { return true }
-            } else {
-                cursor += 1
-            }
-        }
-        return false
     }
 }

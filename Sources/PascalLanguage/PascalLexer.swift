@@ -1,4 +1,3 @@
-import Foundation
 import IncrementalParsing
 import Lexer
 import Parser
@@ -66,12 +65,10 @@ public struct PascalLexer: Sendable {
     }
 
     public func tokenize(_ snapshot: SourceSnapshot) -> PascalLexResult {
-        let scanner = makeScanner(languageKit)
-        return project(scanner.scan(
-            text: snapshot.text,
-            from: .start,
-            revision: snapshot.revision.rawValue,
-            shouldStopBefore: nil))
+        // A fresh shared tokenizer requests a full scan. Clean and incremental
+        // lexing therefore use one scanner configuration and typed projection.
+        var tokenizer = PascalIncrementalTokenizer(languageKit: languageKit)
+        return tokenizer.tokenize(snapshot).lexed
     }
 }
 
@@ -138,26 +135,6 @@ private struct PascalLexicalProjection: GrammarLexicalProjection {
     ) -> PascalDiagnostic {
         project(diagnostic)
     }
-}
-
-private func makeScanner(_ languageKit: PascalLanguageKit) -> GrammarDrivenLexer {
-    do {
-        return try GrammarDrivenLexer(
-            specification: languageKit.artifact.lexicalSpecification)
-    } catch {
-        preconditionFailure("Invalid compiled Pascal lexical artifact: \(error)")
-    }
-}
-
-private func project(
-    _ scan: RestartableLexicalScan<GrammarLexicalToken,
-                                  GrammarLexicalElement,
-                                  GrammarLexicalDiagnostic>
-) -> PascalLexResult {
-    PascalLexResult(
-        tokens: scan.tokens.map(project),
-        elements: scan.elements.map(project),
-        diagnostics: scan.diagnostics.map(project))
 }
 
 private func project(_ token: GrammarLexicalToken) -> PascalToken {

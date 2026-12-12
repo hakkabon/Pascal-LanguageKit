@@ -144,10 +144,10 @@ struct PascalRecordNavigationTests {
         // An isolated dialect exercise: only the record-section separator
         // changes. A token-pattern parser would need another syntax branch.
         let original = PascalLanguageKit.bundled.artifact.source
-        let rule = "record_section      = identifier_list COLON type ;"
+        let rule = "record_section      = field_names COLON type ;"
         #expect(original.contains(rule))
         let kit = try PascalLanguageKit.compile(source: original.replacingOccurrences(
-            of: rule, with: "record_section      = identifier_list EQUAL type ;"), revision: 2)
+            of: rule, with: "record_section      = field_names EQUAL type ;"), revision: 2)
         let source = "program Dialect; type R = record Value = integer end; var x: R; begin x.Value := 1 end."
         let session = PascalProviderSession(languageKit: kit)
         let analysis = try await session.analyze(.init(text: source, revision: .init(1)), change: nil)

@@ -138,19 +138,12 @@ public actor PascalProviderSession: LanguageToolingSession {
         guard let currentText, let currentAnalysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
-        let map = SourceLineMap(currentText)
-        let tokens = currentAnalysis.lexing.lexed.elements.compactMap { element in
-            semanticToken(element, semantics: currentAnalysis.semantics).map {
-                ToolingSemanticToken(
-                    range: map.toolingRange(.init(
-                        element.range.lowerBound,
-                        element.range.upperBound)),
-                    type: $0.type,
-                    isDeclaration: $0.isDeclaration)
-            }
-        }
+        // Use one classification path for both consumer APIs. The shared encoder handles
+        // multiline comments/strings, CRLF and UTF-16 widths; Pascal supplies
+        // the same semantic overrides used by editor highlighting.
         return SemanticTokenEncoder.encode(
-            tokens,
+            providerTokens(currentAnalysis.lexing.lexed.elements, semantics: currentAnalysis.semantics),
+            source: currentText,
             resultID: "pascal:\(currentAnalysis.revision.rawValue)")
     }
 
@@ -197,39 +190,6 @@ public actor PascalProviderSession: LanguageToolingSession {
         }
     }
 
-    private func semanticToken(
-        _ element: PascalLexicalElement,
-        semantics: PascalSemanticModel
-    ) -> (type: ToolingSemanticTokenType, isDeclaration: Bool)? {
-        if let semantic = semantics.semanticTokens.first(where: {
-            $0.range.lowerBound == element.range.lowerBound
-                && $0.range.upperBound == element.range.upperBound
-        }) {
-            return (semanticTokenType(semantic.kind), semantic.isDeclaration)
-        }
-        switch element.kind {
-        case .invalid:
-            return nil
-        case .trivia(let name):
-            return name == "WHITESPACE" ? nil : (.comment, false)
-        case .token(let kind):
-            guard let definition = languageKit.artifact.definition(
-                named: kind.rawValue) else { return nil }
-            switch definition.role {
-            case .keyword: return (.keyword, false)
-            case .symbol: return (.operatorToken, false)
-            case .trivia: return (.comment, false)
-            case .token:
-                switch kind.rawValue {
-                case "IDENTIFIER": return (.variable, false)
-                case "STRING_LITERAL": return (.string, false)
-                case "UNSIGNED_INTEGER", "UNSIGNED_REAL": return (.number, false)
-                default: return nil
-                }
-            }
-        }
-    }
-
     private func toolingContext(at position: ToolingPosition) throws
         -> (String, PascalAnalysis, Int) {
         guard let text = currentText, let analysis = currentAnalysis else {
@@ -239,19 +199,6 @@ public actor PascalProviderSession: LanguageToolingSession {
             throw LanguageToolingError.invalidPosition(position)
         }
         return (text, analysis, offset)
-    }
-
-    private func semanticTokenType(_ kind: PascalSymbolKind)
-        -> ToolingSemanticTokenType {
-        switch kind {
-        case .program: .module
-        case .constant: .constant
-        case .type: .type
-        case .variable: .variable
-        case .parameter: .parameter
-        case .field: .field
-        case .procedure, .function: .function
-        }
     }
 
     private func completionKind(_ kind: ToolingSymbolKind)
