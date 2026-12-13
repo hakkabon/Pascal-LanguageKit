@@ -1,6 +1,7 @@
 import Foundation
 import IncrementalParsing
 import LanguageTooling
+import PascalConformance
 @testable import PascalLanguage
 import Testing
 
@@ -67,25 +68,26 @@ struct PascalAuthoringTrialTests {
         })
     }
 
-    @Test func emptyArgumentListDialectNeedsGrammarEditsOnly() async throws {
-        // A deliberately isolated dialect exercise; the bundled Pascal core is
-        // unchanged. Two EBNF fragments change, no Swift parser/lexer code does.
-        let base = PascalLanguageKit.bundled
-        let fragment = "LEFT_PAREN actual_parameter_list RIGHT_PAREN"
-        #expect(base.artifact.source.components(separatedBy: fragment).count == 3)
-        let kit = try PascalLanguageKit.compile(source: base.artifact.source.replacingOccurrences(
-            of: fragment, with: "LEFT_PAREN [ actual_parameter_list ] RIGHT_PAREN"), revision: 2)
-        let source = "program Dialect; procedure Tick; begin end; begin Tick() end."
+    @Test func bundledEmptyParameterListsReuseProviderQueries() async throws {
+        let source = "{😀} " + PascalConformanceCorpus.emptyParameters
         let snapshot = SourceSnapshot(text: source, revision: .init(1))
-        #expect(!PascalParser().parse(source: source, lexed: PascalLexer().tokenize(snapshot)).accepted)
-        #expect(PascalParser(languageKit: kit).parse(source: source,
-            lexed: PascalLexer(languageKit: kit).tokenize(snapshot)).accepted)
-        let session = PascalProviderSession(languageKit: kit, documentURI: "file:///dialect.pas")
+        let result = try await PascalLanguageSession().analyze(snapshot)
+        #expect(result.parsing.accepted)
+        #expect(!result.parsing.recovered)
+        #expect(result.semantics.symbols.filter { $0.kind == .parameter }.isEmpty)
+        let session = PascalProviderSession(documentURI: "file:///empty-parameters.pas")
         let analysis = try await session.analyze(snapshot, change: nil)
         #expect(analysis.diagnostics.isEmpty)
-        let use = (source as NSString).range(of: "Tick()")
-        let definition = try await session.definition(at: SourceLineMap(source).position(of: use.location))
-        #expect(definition?.uri == "file:///dialect.pas")
-        #expect(definition?.range.start.character == (source as NSString).range(of: "Tick;").location)
+        #expect(analysis.recoveryEdits.isEmpty)
+        let text = source as NSString
+        let map = SourceLineMap(source)
+        for name in ["Tick", "Answer"] {
+            let use = text.range(of: name + "()", options: .backwards).location
+            let definition = try await session.definition(at: map.position(of: use))
+            #expect(definition?.uri == "file:///empty-parameters.pas")
+            #expect(definition?.range.start == map.position(of: text.range(of: name).location))
+            #expect(result.semantics.references.first { $0.range.location == use }?.role == .call)
+            #expect(try await session.completions(at: map.position(of: use)).contains { $0.label == name })
+        }
     }
 }

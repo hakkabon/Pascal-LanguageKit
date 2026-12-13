@@ -123,8 +123,8 @@ procedure_introduction= PROCEDURE identifier ;
 function_declaration  = function_introduction [ formal_parameter_list ] COLON
                         type_identifier SEMICOLON block ;
 function_introduction = FUNCTION identifier ;
-formal_parameter_list = LEFT_PAREN formal_parameter_section
-                        { SEMICOLON formal_parameter_section } RIGHT_PAREN ;
+formal_parameter_list = LEFT_PAREN formal_parameter_list_content RIGHT_PAREN ;
+formal_parameter_list_content = formal_parameter_section { SEMICOLON formal_parameter_section } | ε ;
 formal_parameter_section = [ VAR ] parameter_names COLON type_identifier
                          | PROCEDURE routine_parameter_name [ formal_parameter_list ]
                          | FUNCTION routine_parameter_name [ formal_parameter_list ] COLON type_identifier ;
@@ -136,7 +136,7 @@ statement_sequence  = statement { SEMICOLON statement } ;
 statement           = [ label COLON ] ( simple_statement | structured_statement ) | ε ;
 simple_statement    = assignment_statement | procedure_statement | goto_statement ;
 assignment_statement= ( variable | identifier ) ASSIGN expression ;
-procedure_statement = identifier [ LEFT_PAREN actual_parameter_list RIGHT_PAREN ] ;
+procedure_statement = identifier [ LEFT_PAREN [ actual_parameter_list ] RIGHT_PAREN ] ;
 goto_statement      = GOTO label ;
 
 structured_statement= compound_statement | conditional_statement
@@ -164,7 +164,7 @@ factor              = variable
                     | LEFT_PAREN expression RIGHT_PAREN
                     | NOT factor
                     | set_constructor ;
-function_designator = identifier LEFT_PAREN actual_parameter_list RIGHT_PAREN ;
+function_designator = identifier LEFT_PAREN [ actual_parameter_list ] RIGHT_PAREN ;
 actual_parameter_list= actual_parameter { COMMA actual_parameter } ;
 actual_parameter    = expression | variable | identifier ;
 set_constructor     = LEFT_BRACKET

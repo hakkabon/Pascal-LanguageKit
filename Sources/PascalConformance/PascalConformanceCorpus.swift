@@ -10,6 +10,9 @@ public enum PascalConformanceCorpus {
         "program Text; const greeting = 'Hello'; begin { retained comment } end.",
         "program Arrays; type vector = array[1..10] of integer; var v: vector; begin v[1] := 2 end.",
         scopedTooling,
+        emptyParameters,
+        "program Legacy; var x: integer; procedure Tick; begin end; function Answer: integer; begin Answer := 42 end; begin Tick; Tick(); x := Answer; x := Answer() end.",
+        "program HigherOrder; procedure Outer(procedure Callback(); function Value(): integer); begin Callback() end; begin end.",
     ]
 
     /// A small end-to-end tooling example: a shadowed variable, captured outer
@@ -22,11 +25,21 @@ public enum PascalConformanceCorpus {
         + "procedure Sibling; begin count := 1 end; "
         + "begin count := 2; Outer(count); Sibling end."
 
+    /// Empty parentheses are supported in both declarations and calls. This
+    /// exercises syntax and tooling, not argument-count or result-type checking.
+    public static let emptyParameters =
+        "program EmptyParameters; var x: integer; "
+        + "procedure Tick(); begin end; "
+        + "function Answer(): integer; begin Answer := 42 end; "
+        + "begin Tick(); x := Answer() end."
+
     public static let rejected: [String] = [
         "program MissingSemicolon begin end.",
         "program MissingEnd; begin",
         "program MissingExpression; var x: integer; begin x := end.",
         "program InvalidCharacter; begin @ end.",
+        "program BadCall; procedure Tick(); begin end; begin Tick(,) end.",
+        "program BadFormals; procedure Tick(x: integer;); begin end; begin end.",
     ]
 
     public static let mutationSeeds: [String] = [

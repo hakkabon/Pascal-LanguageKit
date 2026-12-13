@@ -122,12 +122,12 @@ engine's original-source diagnostics, rather than indexing an already-mutated
 recovery token stream.
 
 `PascalAuthoringTrialTests` checks repair replay with UTF-16 offsets, renamed
-terminals and changed keyword spelling. Its isolated empty-argument-list
-dialect changes two EBNF fragments and verifies parsing and definition lookup
-without changing Swift lexer, parser or semantic implementation. The bundled
-grammar remains unchanged. This is evidence for the compact core's reuse path,
-not a claim that richer Pascal semantics are grammar-only: the declaration
-index remains the next maintenance boundary to assess.
+terminals and changed keyword spelling. Empty parameter lists are now part of
+the bundled profile, in both procedure/function declarations and calls.
+`PascalEmptyParameterListTests` covers legacy bare forms, higher-order signatures,
+malformed lists, recovery and incremental/fresh binding agreement. The extension
+reuses the existing lexer, parser and semantic implementation without runtime
+Swift changes. It adds syntax support, not argument-count or type checking.
 
 ## Record-field maintenance trial
 

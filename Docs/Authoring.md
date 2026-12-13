@@ -36,10 +36,9 @@ of the generic roadmap.
 | Change the public token representation | `PascalLexer.swift` and the callers of that public API | Treat as an intentional compatibility change; scanner/restart logic remains in Lexer |
 | Change engine selection or native parser lifecycle | `PascalParser.swift` | Live, recovered, rejected and reset behavior; source mapping and reuse evidence |
 
-Examples already tested: making empty actual parameter lists optional changes
-two EBNF fragments without changing runtime Swift; changing the record-section
-separator in an isolated dialect preserves field navigation without adding a
-Swift syntax branch. The bundled grammar remains unchanged by these tests.
+Empty declaration/call parameter lists are now supported by the bundled grammar,
+without runtime Swift changes. The record-section separator remains an isolated
+dialect test that preserves field navigation without a Swift syntax branch.
 Semantic projections do depend on role names such as `record_section`, `variable`
 and `component_selector`. Renaming a semantic role requires a reviewed projection
 update. New lexical categories may require classification policy too; the kit
@@ -282,3 +281,39 @@ The addition is 15 runtime Swift lines including comments: 1,564 → 1,579.
 the existing diagnostic stream. There are no grammar changes, shared API changes,
 new runtime files or editor production branches. The next decision should be
 based on an independent language-author review before adding more type rules.
+
+
+## Empty routine parameter lists: independent authoring trial
+
+The bundled grammar retains the reviewed `formal_parameter_list_content` helper,
+whose empty alternative allows `procedure Tick()` and `function Answer(): integer`.
+The procedure-call and function-designator rules now make their argument list
+optional inside parentheses. `actual_parameter_list` itself remains nonempty,
+so stray commas and formal-list semicolons are still syntax errors.
+
+Old declarations and bare calls remain supported. Existing grammar role names
+continue to drive scopes, routine bindings and completion; no scanner, parser
+adapter or semantic implementation changes are required. PascalLanguage runtime
+Swift remains **1,579 lines**. The grammar gains one named helper production;
+the call sites use existing EBNF optionality. This extends the compact profile
+without introducing argument-count or type checking.
+
+Permanent coverage is in `PascalEmptyParameterListTests` and the bundled-provider
+query test in `PascalAuthoringTrialTests`. The shared conformance corpus adds
+empty/legacy/higher-order examples and malformed-list examples. Its recovery
+check now distinguishes lexical errors by lexer diagnostics, not corpus array
+positions. Tests cover original UTF-16 navigation targets, no invented parameter
+symbols, repair replay and incremental/fresh agreement while the final formal
+or actual parameter is removed, a call becomes unfinished, and source relocates.
+
+Run `swift test --filter PascalEmptyParameterListTests`,
+`swift test --filter PascalAuthoringTrialTests`, then `swift test` in this package.
+ModEdit continues using its published dependency until a candidate is explicitly
+adopted or released; this increment does not change its source or pins.
+
+
+Validation: all 78 Pascal package tests pass, including the shared conformance
+reports/campaign and permanent empty-list regressions. Accepted/rejected corpus
+sizes are now 10/6. The previous isolated-dialect test has been replaced by a
+bundled-provider test. No runtime Swift implementation files or dependency
+manifests changed. This extension is released as Pascal-LanguageKit 0.10.6.

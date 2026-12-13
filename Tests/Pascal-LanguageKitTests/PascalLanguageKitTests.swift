@@ -53,10 +53,13 @@ struct PascalLanguageKitTests {
             let snapshot = SourceSnapshot(
                 text: source,
                 revision: .init(UInt64(index + 100)))
-            let result = parser.parse(source: source, lexed: lexer.tokenize(snapshot))
+            let lexed = lexer.tokenize(snapshot)
+            let result = parser.parse(source: source, lexed: lexed)
             #expect(!result.accepted, "Expected rejected Pascal fixture \(index)")
             #expect(!result.diagnostics.isEmpty)
-            if index < 3 {
+            // New syntax fixtures must not be mistaken for lexical errors
+            // merely because they follow the original four corpus entries.
+            if lexed.diagnostics.isEmpty {
                 #expect(result.recovered, "Expected syntax fixture \(index) to recover")
                 #expect(!result.recoveryEdits.isEmpty)
                 #expect(result.metrics.forestNodeCount > 0)
