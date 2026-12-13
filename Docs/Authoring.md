@@ -317,3 +317,28 @@ reports/campaign and permanent empty-list regressions. Accepted/rejected corpus
 sizes are now 10/6. The previous isolated-dialect test has been replaced by a
 bundled-provider test. No runtime Swift implementation files or dependency
 manifests changed. This extension is released as Pascal-LanguageKit 0.10.6.
+
+
+## Read-only syntax consumer trial
+
+A native CST/forest inspector now reuses Parser's optional inspection contract.
+The kit adds only `inspectSyntax()` and its per-analysis cache in the existing
+provider. There is no Pascal-specific concrete-tree model or forest traversal:
+Parser owns the bounded projection and original/repaired token mapping. The
+method forwards the existing native forest, real lexer token spellings and
+Grammar's generated-rule metadata; it does not infer internal rules from names.
+
+The addition is **26 runtime Swift lines including comments**, taking the kit
+from 1,579 to 1,605 lines with no new runtime files. Parser and the editor own
+their shared projection and presentation work separately. Inspection does not
+start a second parse and is cached per revision, not claimed as incremental
+projection computation. Four permanent kit tests cover clean, repaired and
+partial syntax, empty extents/UTF-16 positions, token text, cache invalidation
+and incremental/fresh agreement. All 82 kit tests pass.
+
+The additive API is available in Pascal 0.10.7 and requires published Parser
+0.12.3. Standalone builds use normal public dependencies without local overrides.
+
+
+Standalone release verification: all 82 tests pass with published Parser 0.12.3
+and no editable package overrides.

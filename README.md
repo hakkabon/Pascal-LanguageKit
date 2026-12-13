@@ -227,3 +227,16 @@ variant records and unknown receiver types suppress the check. No spelling guess
 is applied automatically. Select the unknown name and invoke member completion
 to choose an actual field. See [the maintenance guide](Docs/Authoring.md#step-5-a-bounded-semantic-diagnostic)
 for the deliberately conservative limits and measured code budget.
+
+
+### Read-only native syntax inspection
+
+After analyzing source, `PascalProviderSession.inspectSyntax()` returns Parser's
+shared `ParseSyntaxInspection` when a native forest is available. It uses the
+same accepted/recovered/fragment analysis as diagnostics and bindings, rather
+than another parse. Projection is lazy and cached until the next analysis.
+Coverage distinguishes complete, recovered and partial syntax; original UTF-16
+ranges and real token spellings use the parser-owned source map. Grammar's
+generated-rule metadata hides lowering helpers without label heuristics. Empty grammar
+productions are distinct from missing recovery tokens. The API is available in
+Pascal 0.10.7 with Parser 0.12.3, through normal public package dependencies.

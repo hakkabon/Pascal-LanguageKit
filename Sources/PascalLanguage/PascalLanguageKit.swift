@@ -61,6 +61,7 @@ public struct PascalGrammarArtifact: Sendable, Equatable {
     public let startSymbol: String
     public let tokenDefinitions: [PascalTokenDefinition]
     public let productions: [PascalProductionDefinition]
+    public let generatedNonterminals: Set<String>
     public let lexicalSpecification: LexicalSpecification
 
     public var incrementalIdentity: IncrementalArtifactIdentity {
@@ -160,6 +161,7 @@ public struct PascalLanguageKit: Sendable, Equatable {
             startSymbol: start,
             tokenDefinitions: definitions,
             productions: productions,
+            generatedNonterminals: Set(converted.1.map(\.name)),
             lexicalSpecification: specification))
     }
 

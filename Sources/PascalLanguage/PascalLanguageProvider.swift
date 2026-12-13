@@ -1,6 +1,7 @@
 import Grammar
 import IncrementalParsing
 import LanguageTooling
+import Parser
 
 public struct PascalProvider: LanguageToolingProvider {
     public let descriptor = LanguageProviderDescriptor(
@@ -25,11 +26,12 @@ public struct PascalProvider: LanguageToolingProvider {
         PascalProviderSession(documentURI: documentURI)
     }
 }
-public actor PascalProviderSession: LanguageToolingSession {
+public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectionSession {
     private let languageKit: PascalLanguageKit
     private let session: PascalLanguageSession
     private var currentText: String?
     private var currentAnalysis: PascalAnalysis?
+    private var currentInspection: ParseSyntaxInspection?
     private let documentURI: String
 
     public init(languageKit: PascalLanguageKit = .bundled,
@@ -46,6 +48,7 @@ public actor PascalProviderSession: LanguageToolingSession {
         let analysis = try await session.analyze(snapshot, change: change)
         currentText = snapshot.text
         currentAnalysis = analysis
+        currentInspection = nil
         let recovery = PascalRecoveryProjection(analysis.parsing, source: snapshot.text,
                                                 languageKit: languageKit)
         return LanguageProviderAnalysis(
@@ -64,6 +67,27 @@ public actor PascalProviderSession: LanguageToolingSession {
                 .init(operation: "parsing", evidence: analysis.parsing.metrics.evidence),
                 .init(operation: "semantics", evidence: analysis.semantics.reuseMetrics.evidence),
             ])
+    }
+
+    /// Inspect the same analysis used by diagnostics and bindings. Projection
+    /// is lazy and cached per revision; there is no inspector-specific parse.
+    public func inspectSyntax() throws -> ParseSyntaxInspection? {
+        guard let analysis = currentAnalysis, let source = currentText else {
+            throw LanguageToolingError.documentNotAnalyzed
+        }
+        if let currentInspection { return currentInspection }
+        let parse = analysis.parsing
+        guard let forest = parse.semanticForest ?? parse.declarationForest else { return nil }
+        let tokens = analysis.lexing.lexed.tokens.filter { !$0.isEndOfInput }
+        let map = try parse.semanticSourceMap ?? ParseRecoverySourceMap(
+            originalTokenRanges: tokens.map(\.range),
+            endOfInputOffset: source.utf16.count)
+        let view = ParseSyntaxInspection(forest: forest, sourceMap: map, revision: analysis.revision,
+            coverage: parse.accepted ? .complete : parse.recovered ? .recovered : .partial,
+            transparentNonterminals: languageKit.artifact.generatedNonterminals,
+            tokenText: { tokens.indices.contains($0) ? tokens[$0].lexeme : nil })
+        currentInspection = view
+        return view
     }
 
     public func completions(
