@@ -15,6 +15,7 @@ public enum PascalConformanceCorpus {
         "program HigherOrder; procedure Outer(procedure Callback(); function Value(): integer); begin Callback() end; begin end.",
         "program Strings; var name: string[50]; begin writeln(name:10) end.",
         "program Bounds; var a: array[-2..2] of real; begin a[-2] := 18.5; writeln(a[-2]:0:1) end.",
+        "program Cases; var grade: char; begin case grade of 'A', 'B': writeln('Good'); else writeln('Other'); end end.",
     ]
 
     /// A small end-to-end tooling example: a shadowed variable, captured outer

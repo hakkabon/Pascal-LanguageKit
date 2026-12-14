@@ -13,7 +13,8 @@ procedures and functions, structured statements, designators, sets and
 expressions. It is intentionally not presented as complete ISO 7185 Pascal.
 
 The profile also recognizes `string[N]` short-string types and formatted actual
-arguments (`value:width[:precision]`). `string` is an authored type keyword;
+arguments (`value:width[:precision]`), plus optional `else` default branches
+in case statements. `string` is an authored type keyword;
 length bounds and formatting argument types are not semantically checked yet.
 Declaration sections precede routine declarations. See the
 [reported regression examples](Examples/Regression/README.md) for complete

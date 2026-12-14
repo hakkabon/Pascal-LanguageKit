@@ -397,3 +397,17 @@ The retained original and corrected programs, measurements and test commands
 are in [Examples/Regression](../Examples/Regression/README.md).
 
 Validation: 75 Earley, 90 Pascal and 461 editor tests pass with the reported-program fixes.
+
+
+## Case default branches
+
+`ControlFlowDemo.pas` exposed a missing optional `else` branch, not a failure
+of labelled arms or comma-separated labels. `case_statement` now ends with
+`[ SEMICOLON ] [ ELSE statement_sequence ] END`. Existing statement machinery
+handles the default body; no runtime Swift code changes are required.
+The exact source is retained in `Examples/Regression`. Tests cover the original,
+nested cases, semicolons, malformed arms and the appearance of `else` in
+completion directly from the changed grammar. This adds a common Pascal dialect
+extension without claiming complete case syntax for every dialect.
+
+Validation: all 94 Pascal and 461 editor tests pass, including clean acceptance of ControlFlowDemo with no repair search.

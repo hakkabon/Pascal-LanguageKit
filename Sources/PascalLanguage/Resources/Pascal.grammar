@@ -146,7 +146,7 @@ structured_statement= compound_statement | conditional_statement
 conditional_statement= if_statement | case_statement ;
 if_statement        = IF expression THEN statement [ ELSE statement ] ;
 case_statement      = CASE expression OF case_element { SEMICOLON case_element }
-                      [ SEMICOLON ] END ;
+                      [ SEMICOLON ] [ ELSE statement_sequence ] END ;
 case_element        = case_label_list COLON statement ;
 case_label_list     = constant { COMMA constant } ;
 repetitive_statement= while_statement | repeat_statement | for_statement ;

@@ -1,6 +1,6 @@
 # Reported Pascal examples
 
-The three original programs are retained unchanged as regression input.
+The four reported original programs are retained unchanged as regression input.
 `SubroutinesDemoCorrected.pas` moves only the outer `var X, Y` block before the
 routine declarations, matching this kit's supported declaration order. The
 original must still be rejected at its `var` on line 25, not reported at EOF.
@@ -15,6 +15,13 @@ original data/array programs and the corrected subroutine program to be accepted
 without repair search. It verifies that the original subroutine program has a
 source-mapped declaration-order error and no guessed repair. Compact positive
 examples are also in the shared conformance corpus.
+
+`ControlFlowDemo` exercises a `case` with an `else` default branch. The grammar
+now reuses `statement_sequence` for that branch, allowing multiple statements
+and a trailing semicolon. Case statements without defaults remain supported.
+`PascalCaseStatementTests` verifies the exact file, nested cases, comma-separated
+labels, semicolon placement, invalid syntax and grammar-derived `else`
+completion. Run `swift test --filter PascalCaseStatementTests` for those checks.
 
 ## Measurements
 
