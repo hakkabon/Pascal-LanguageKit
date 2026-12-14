@@ -51,6 +51,11 @@ public final class PascalParser: @unchecked Sendable {
         recoveryParser = Earley_Parser.EarleyParser(grammar: grammar)
     }
 
+    func expectedTerminals(source: String, tokens: [PascalToken]) throws -> Set<String> {
+        try Set(recoveryParser.expectedTerminals(after:
+            PascalTokenStream(source: source, tokens: tokens)).map(terminalName))
+    }
+
     /// Completion recognizes only the prefix through the authored dot. It does
     /// not repair the document, mutate the live chart, or parse receiver text a
     /// second way. Declaration/type roles and selector semantics stay shared.
@@ -180,6 +185,10 @@ public actor PascalLanguageSession {
     public init(languageKit: PascalLanguageKit = .bundled) {
         parser = PascalParser(languageKit: languageKit)
         tokenizer = PascalIncrementalTokenizer(languageKit: languageKit)
+    }
+
+    func expectedTerminals(source: String, tokens: [PascalToken]) throws -> Set<String> {
+        try parser.expectedTerminals(source: source, tokens: tokens)
     }
 
     func memberCompletions(source: String, tokens: [PascalToken], dot: Int) throws -> [PascalSymbol] {
@@ -315,7 +324,8 @@ private func pascalDiagnostic(
         range = SourceRange(location: source.utf16.count, length: 0)
     }
     return PascalDiagnostic(
-        severity: .error, message: diagnostic.message, range: range)
+        severity: .error, message: diagnostic.message, range: range,
+        expected: diagnostic.expected.map { PascalTokenKind(rawValue: terminalName($0)) })
 }
 
 private func parserEvidence(

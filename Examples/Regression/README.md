@@ -1,0 +1,45 @@
+# Reported Pascal examples
+
+The three original programs are retained unchanged as regression input.
+`SubroutinesDemoCorrected.pas` moves only the outer `var X, Y` block before the
+routine declarations, matching this kit's supported declaration order. The
+original must still be rejected at its `var` on line 25, not reported at EOF.
+
+`FixedArrayDemo` requires formatted actual arguments (`value:width[:precision]`).
+`DataTypesDemo` also requires the short-string type `string[50]`. Negative array
+bounds were already supported. These additions belong to `Pascal.grammar`;
+there is no example-specific lexer, parser or editor workaround.
+
+Run `swift test --filter PascalReportedExamplesTests`. The suite requires both
+original data/array programs and the corrected subroutine program to be accepted
+without repair search. It verifies that the original subroutine program has a
+source-mapped declaration-order error and no guessed repair. Compact positive
+examples are also in the shared conformance corpus.
+
+## Measurements
+
+Debug wall-clock analysis measurements on the development machine:
+
+| Program | Before | After, example rerun | Result |
+| --- | ---: | ---: | --- |
+| DataTypesDemo | 20.35 s | 2.54 s | Clean acceptance, no recovery search |
+| FixedArrayDemo | 44.95 s | 2.21 s | Clean acceptance, no recovery search |
+| SubroutinesDemo | 35.79 s | 2.36 s | Error at the misplaced `var` |
+| SubroutinesDemoCorrected | — | 1.30 s | Clean acceptance, no recovery search |
+
+These are diagnostic measurements, not latency guarantees or a controlled
+benchmark. They include grammar loading and semantic analysis; the rerun
+coincided with an editor build. In the full Pascal run, the same examples took
+about 0.85–1.28 s. Correctness tests assert acceptance, source locations and
+recovery work, not machine-dependent time limits.
+
+The shared Earley recovery search now reuses original native chart columns only
+through each candidate's exactly unchanged, valid token prefix. Candidate
+ordering, edit costs and the 2,000-state Pascal search bound remain unchanged.
+`reusedRecognitionColumns` provides engine-level evidence of this search-local
+reuse. The accepted repair's forest is built normally once; no repaired chart
+is reused by another candidate.
+
+Validation: 75 Earley tests, 90 Pascal tests and 461 ModEdit tests pass.
+The fixes are part of the unpublished Earley-Parser 0.10.5 /
+Pascal-LanguageKit 0.10.8 candidates, currently tested through local SwiftPM edits.

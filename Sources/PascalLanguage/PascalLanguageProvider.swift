@@ -101,9 +101,21 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         // This is only caret context detection. Native grammar extents resolve
         // the receiver; an unknown receiver must never fall back to globals.
         var before = analysis.lexing.lexed.tokens.filter { !$0.isEndOfInput && $0.range.location < offset }
-        if let last = before.last, last.kind.rawValue == "IDENTIFIER", offset <= last.range.upperBound {
+        let keywordNames = Set(languageKit.artifact.tokenDefinitions.filter { $0.role == .keyword }.map(\.name))
+        if let last = before.last, offset <= last.range.upperBound,
+           last.kind.rawValue == "IDENTIFIER" || keywordNames.contains(last.kind.rawValue) {
             before.removeLast()
         }
+        // Comments, strings and lexical failures are not code completion sites.
+        // Whitespace trivia remains a valid boundary between grammar tokens.
+        if analysis.lexing.lexed.elements.contains(where: { element in
+            guard element.range.location < offset, offset < element.range.upperBound else { return false }
+            switch element.kind {
+            case .trivia: return !element.lexeme.allSatisfy(\.isWhitespace)
+            case .token(let kind): return kind.rawValue == "STRING_LITERAL"
+            case .invalid: return true
+            }
+        }) { return [] }
         if let dot = before.last, dot.kind.rawValue == "PERIOD",
            before.dropLast().last?.kind.rawValue != "END" {
             guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location <= dot.range.location }) else { return [] }
@@ -113,8 +125,13 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
                         detail: "Pascal record field", insertText: $0.name)
                 }.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
         }
+        // Grammar reachability filters syntax; the existing semantic index
+        // still owns scope and visibility. Do not maintain a Pascal keyword
+        // table or infer syntax from neighboring token names in this adapter.
+        guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location < offset }) else { return [] }
+        let expected = try await session.expectedTerminals(source: currentText, tokens: before)
         let keywords = languageKit.artifact.tokenDefinitions
-            .filter { $0.role == .keyword }
+            .filter { $0.role == .keyword && expected.contains($0.name) }
             .map {
                 let spelling: String
                 switch $0.matcher {
@@ -130,7 +147,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
                     insertText: spelling)
             }
             .toolingUniquedByID()
-        let symbols = analysis.semantics.toolingIndex.visibleSymbols(at: offset).map {
+        let symbols = (expected.contains("IDENTIFIER")
+            ? analysis.semantics.toolingIndex.visibleSymbols(at: offset) : []).map {
             ToolingCompletionItem(
                 label: $0.name, kind: completionKind($0.kind),
                 detail: $0.detail ?? $0.kind.rawValue,

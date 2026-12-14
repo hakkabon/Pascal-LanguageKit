@@ -12,6 +12,7 @@ lexical {
     keyword CASE = insensitive("case");
     keyword SET = insensitive("set");
     keyword FILE = insensitive("file");
+    keyword STRING = insensitive("string");
     keyword VAR = insensitive("var");
     keyword PROCEDURE = insensitive("procedure");
     keyword FUNCTION = insensitive("function");
@@ -90,7 +91,8 @@ constant            = [ PLUS | MINUS ] ( unsigned_number | constant_identifier )
 type_def_part       = TYPE type_definition SEMICOLON { type_definition SEMICOLON } ;
 type_definition     = type_name EQUAL type ;
 type_name           = identifier ;
-type                = simple_type | structured_type | pointer_type ;
+type                = simple_type | structured_type | pointer_type | short_string_type ;
+short_string_type   = STRING LEFT_BRACKET UNSIGNED_INTEGER RIGHT_BRACKET ;
 simple_type         = subrange_type | enumerated_type | type_identifier ;
 subrange_type       = constant RANGE constant ;
 enumerated_type     = LEFT_PAREN enumerator_names RIGHT_PAREN ;
@@ -166,7 +168,7 @@ factor              = variable
                     | set_constructor ;
 function_designator = identifier LEFT_PAREN [ actual_parameter_list ] RIGHT_PAREN ;
 actual_parameter_list= actual_parameter { COMMA actual_parameter } ;
-actual_parameter    = expression | variable | identifier ;
+actual_parameter    = expression [ COLON expression [ COLON expression ] ] ;
 set_constructor     = LEFT_BRACKET
                       [ element_description { COMMA element_description } ] RIGHT_BRACKET ;
 element_description = expression [ RANGE expression ] ;
@@ -185,5 +187,5 @@ identifier          = IDENTIFIER ;
 unsigned_constant   = unsigned_number | STRING_LITERAL | NIL ;
 unsigned_number     = UNSIGNED_INTEGER | UNSIGNED_REAL ;
 constant_identifier = IDENTIFIER ;
-type_identifier     = IDENTIFIER ;
+type_identifier     = IDENTIFIER | STRING ;
 label               = UNSIGNED_INTEGER ;

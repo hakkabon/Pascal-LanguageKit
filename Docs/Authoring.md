@@ -342,3 +342,58 @@ The additive API is available in Pascal 0.10.7 and requires published Parser
 
 Standalone release verification: all 82 tests pass with published Parser 0.12.3
 and no editable package overrides.
+
+
+## Ordinary completion follows the grammar
+
+The provider asks Earley's `expectedTerminals(after:)` query about the token
+prefix before the word being replaced. Keywords are selected from the authored
+lexical definitions only when the grammar admits their terminal. Scoped symbols
+are included only when `IDENTIFIER` is admitted. Receiver-aware member queries
+continue to use their existing grammar-derived record projection.
+
+For example, `array[1..2] ` offers `of`, a completed `if` condition offers `then`,
+and a completed `while` condition offers `do`. Comments and string interiors
+are not code completion sites. Earlier invalid syntax yields no ordinary
+suggestions: this query does not repair the prefix or pretend its earlier
+boundary is the caret. Text after the caret does not constrain suggestions.
+The editor still handles word-prefix filtering and replacement/undo.
+
+This is grammar reachability plus the existing visibility index, not type-aware
+or arity-aware completion. Where the grammar accepts an identifier it can still
+offer a visible symbol of the wrong semantic category. The query recognizes a
+prefix on demand using the existing native engine without building a forest or
+changing the live analysis chart; it does not claim incremental query reuse.
+
+Maintenance budget: 27 net runtime Swift lines added across the existing
+provider and parser/session adapter (1,605 -> 1,632 lines, same nine files).
+The reusable Earley query adds 26 net lines in its existing recognition file.
+No keyword-transition table, alternate recognizer or new parser cache is added.
+`PascalGrammarCompletionTests` checks grammar boundaries, cursor movement,
+partial words, lexical exclusions and edited/fresh equivalence; existing member
+completion tests remain permanent regression coverage.
+
+Validation: 73 Earley tests, 87 Pascal tests and 460 ModEdit tests pass against
+the local candidates, including the unchanged editor Complete command.
+This candidate requires Earley-Parser 0.10.5 (new shared query API) and is
+intended for Pascal-LanguageKit 0.10.8. Until publication, local testing uses a
+SwiftPM edit of Earley-Parser rather than accepting 0.10.4 without the API.
+
+
+## Reported programs: strings, formatted arguments and failure locations
+
+The reported data/array programs exposed missing `string[50]` and formatted
+actual-argument syntax. The grammar adds a `STRING` keyword and short-string
+production, retains bare/pointer-to-string type identifiers, and makes width
+and precision optional parts of an expression argument. Removing the old
+`expression | variable | identifier` alternatives also removes redundant
+ambiguity: variables and identifiers already derive through expressions.
+
+No language-specific scanning or recovery algorithm was added. Pascal's
+runtime grows by eight lines (1,632 -> 1,640), projecting native expected token
+kinds into readable provider expectations. Shared Earley owns both the first
+failure's source location and native-prefix reuse within repair search.
+The retained original and corrected programs, measurements and test commands
+are in [Examples/Regression](../Examples/Regression/README.md).
+
+Validation: 75 Earley, 90 Pascal and 461 editor tests pass with the reported-program fixes.

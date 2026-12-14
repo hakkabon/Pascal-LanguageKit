@@ -12,6 +12,14 @@ constants and types, arrays, records, sets, files and pointers, variables,
 procedures and functions, structured statements, designators, sets and
 expressions. It is intentionally not presented as complete ISO 7185 Pascal.
 
+The profile also recognizes `string[N]` short-string types and formatted actual
+arguments (`value:width[:precision]`). `string` is an authored type keyword;
+length bounds and formatting argument types are not semantically checked yet.
+Declaration sections precede routine declarations. See the
+[reported regression examples](Examples/Regression/README.md) for complete
+programs and a corrected declaration-order example.
+
+
 ## Single-source pipeline
 
 `Sources/PascalLanguage/Resources/Pascal.grammar` is compiled by `GrammarParser`.

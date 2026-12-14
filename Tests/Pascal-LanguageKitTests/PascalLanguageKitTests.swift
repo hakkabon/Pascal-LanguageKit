@@ -164,7 +164,7 @@ struct PascalLanguageKitTests {
         let references = try await session.references(
             at: .init(line: 0, character: limitUse.location))
         let completions = try await session.completions(
-            at: .init(line: 0, character: source.utf16.count))
+            at: .init(line: 0, character: limitUse.location))
         let semanticTokens = try await session.semanticTokens()
 
         #expect(definition?.uri == "file:///trial.pas")

@@ -12,7 +12,14 @@ struct PascalRecoveryProjection {
         let issues = result.diagnostics.enumerated().map { ordinal, diagnostic in
             LanguageProviderDiagnostic(id: "pascal.syntax.\(ordinal)",
                 severity: result.recovered ? .warning : .error,
-                message: diagnostic.message, range: diagnostic.range)
+                message: diagnostic.message, range: diagnostic.range,
+                expected: diagnostic.expected.map { kind in
+                    guard let definition = languageKit.artifact.definition(named: kind.rawValue) else { return kind.rawValue }
+                    switch definition.matcher {
+                    case .literal(let text), .caseInsensitiveLiteral(let text): return text
+                    default: return kind.rawValue.lowercased()
+                    }
+                })
         }
         diagnostics = issues
         guard result.recovered, result.recoveryEdits.count == issues.count else {

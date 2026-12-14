@@ -13,6 +13,8 @@ public enum PascalConformanceCorpus {
         emptyParameters,
         "program Legacy; var x: integer; procedure Tick; begin end; function Answer: integer; begin Answer := 42 end; begin Tick; Tick(); x := Answer; x := Answer() end.",
         "program HigherOrder; procedure Outer(procedure Callback(); function Value(): integer); begin Callback() end; begin end.",
+        "program Strings; var name: string[50]; begin writeln(name:10) end.",
+        "program Bounds; var a: array[-2..2] of real; begin a[-2] := 18.5; writeln(a[-2]:0:1) end.",
     ]
 
     /// A small end-to-end tooling example: a shadowed variable, captured outer
