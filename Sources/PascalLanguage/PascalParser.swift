@@ -119,6 +119,24 @@ public final class PascalParser: @unchecked Sendable {
                     semanticForest: snapshot)
             }
             incrementalSession.reset()
+            let boundary = try recoveryParser.parseBoundary(stream: stream, rules: PascalDeclarationOrder.rules)
+            if let issue = PascalDeclarationOrder.diagnostic(boundary, tokens: stream.tokens,
+                                                            artifact: languageKit.artifact) {
+                // A block relocation is not a safe punctuation repair. Retain
+                // genuine completed declarations, but skip speculative edits.
+                let fragments = try recoveryParser.availableSyntax(stream: stream,
+                    rules: PascalDeclarationIndex.fragmentRules)
+                return PascalParseResult(accepted: false, recovered: false,
+                    diagnostics: [issue], recoveryEdits: [], metrics: .init(
+                        configurationCount: 0, forestNodeCount: fragments.nodes.count,
+                        recoverySearchStates: 0, evidence: .init(
+                            strategy: incrementalRequest ? .fallback : .full,
+                            fallback: incrementalRequest ? .init(code: "pascal.declarationOrder",
+                                detail: "Native declaration-boundary diagnosis; repair search skipped.") : nil,
+                            measurements: [.init(dimension: .chartColumns, reused: 0,
+                                rebuilt: boundary.tokenIndex + 1, strategy: "native-declaration-boundary")])),
+                    declarationForest: fragments)
+            }
             let recovery = try recoveryParser.parseRecovering(
                 stream: stream,
                 insertionCandidates: pascalRecoveryCandidates(languageKit.artifact),

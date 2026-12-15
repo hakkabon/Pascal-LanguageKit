@@ -1,4 +1,5 @@
 import Foundation
+import Earley_Parser
 import Grammar
 import IncrementalParsing
 
@@ -69,5 +70,59 @@ struct PascalRecoveryProjection {
 private extension PascalRecoveryEdit {
     var terminalName: String {
         switch self { case .insert(let name, _), .delete(let name, _): name }
+    }
+}
+
+
+/// Pascal explanations over native rule evidence, not a declaration scanner.
+/// The grammar decides whether the section is legal; this policy runs only at
+/// the first failure and leaves missing punctuation/unfinished headers alone.
+struct PascalDeclarationOrder {
+    private static let sections = [
+        (rule: "constant_def_part", keyword: "const", title: "Constant"),
+        (rule: "type_def_part", keyword: "type", title: "Type"),
+        (rule: "variable_decl_part", keyword: "var", title: "Variable")
+    ]
+    static let rules = Set(sections.map(\.rule) + ["declaration_part",
+        "procedure_or_function_declaration", "compound_statement"])
+
+    static func diagnostic(_ boundary: EarleyParseBoundary, tokens: [PascalToken],
+                           artifact: PascalGrammarArtifact) -> PascalDiagnostic? {
+        guard tokens.indices.contains(boundary.tokenIndex) else { return nil }
+        let token = tokens[boundary.tokenIndex]
+        guard !boundary.expected.contains(Terminal(string: token.kind.rawValue)),
+              let section = sections.first(where: { section in
+                  artifact.productions.contains { $0.lhs == section.rule
+                      && $0.rhs.first == .terminal(token.kind.rawValue) }
+              }) else { return nil }
+        let message: String
+        if boundary.contexts.contains(where: { $0.rule == "compound_statement"
+            && !$0.completed && $0.start < boundary.tokenIndex }) {
+            message = "\(section.title) declarations must appear before begin, not inside a statement block."
+        } else {
+            // Restrict evidence to the innermost declaration part ending here.
+            // Completed sections inside an earlier nested routine cannot make
+            // an outer section look like a duplicate.
+            guard let part = boundary.contexts.filter({ $0.rule == "declaration_part"
+                && $0.completed && $0.end == boundary.tokenIndex && $0.start < $0.end })
+                .max(by: { $0.start < $1.start }),
+                let previous = boundary.contexts.filter({ $0.completed && $0.start >= part.start
+                    && $0.end == boundary.tokenIndex && $0.rule != "declaration_part"
+                    && $0.rule != "compound_statement" }).max(by: { $0.start < $1.start })
+            else { return nil }
+            if previous.rule == section.rule {
+                message = "Keep \(section.title.lowercased()) declarations in a single \(section.keyword) section in this block."
+            } else {
+                let prior = sections.first { $0.rule == previous.rule }.map { "the \($0.keyword) section" }
+                    ?? "procedure and function declarations"
+                message = "\(section.title) declarations must precede \(prior) in this block."
+            }
+        }
+        return .init(id: "pascal.declarationOrder.\(token.id)", severity: .error,
+            message: message, range: token.range,
+            expected: boundary.expected.map { terminal in
+                if case .string(let name) = terminal { return PascalTokenKind(rawValue: name) }
+                return PascalTokenKind(rawValue: terminal.description)
+            }.sorted { $0.rawValue < $1.rawValue })
     }
 }

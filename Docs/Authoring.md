@@ -411,3 +411,39 @@ completion directly from the changed grammar. This adds a common Pascal dialect
 extension without claiming complete case syntax for every dialect.
 
 Validation: all 94 Pascal and 461 editor tests pass, including clean acceptance of ControlFlowDemo with no repair search.
+
+
+## Focused declaration-order diagnostics
+
+The parser asks Earley's `parseBoundary(stream:rules:)` for the first failure,
+expected terminals, and selected completed/active named-rule spans. The shared
+query projects native chart evidence without building a tree or repairing the
+source. Pascal's explanation policy lives beside its existing recovery
+projection in `PascalRecovery.swift`; it does not reconstruct scopes by scanning
+tokens or implement another declaration-order parser.
+
+A rejected section keyword is diagnosed only at a completed declaration-part
+boundary or a recognized statement-block boundary. The innermost declaration
+part and the section ending there determine whether the message should explain
+a repeated section, a section placed after later declarations/routines, or a
+declaration inside a statement block. Section terminal names come from the
+compiled grammar roles, so lexical terminal renaming continues to work. A
+custom grammar that accepts another order remains authoritative.
+
+Confirmed ordering mistakes produce a source-ranged error and zero repair
+search states. They supply no guessed relocation edit. Completed original
+syntax fragments remain available, with partial-parse status. Unfinished
+headers, missing separators, record fields and formal parameters retain normal
+recovery when the boundary evidence does not establish an ordering error.
+This is a conservative focused diagnosis, not general statement recovery past
+the misplaced block.
+
+The addition is 73 runtime Swift lines (1,640 -> 1,713) in the two existing
+parser/recovery files; the kit still has nine runtime files. The reusable rule
+boundary query belongs to Earley. Tests cover placement, nesting, duplicate
+sections, inline declarations, unfinished declarations, terminal renaming,
+grammar-order changes and correction followed by fresh/incremental comparison.
+The candidate requires Earley-Parser 0.10.6 and is intended for Pascal-LanguageKit
+0.10.10; neither candidate is published by this increment.
+
+Validation: 77 Earley, 100 Pascal and 462 editor tests pass, as does the normal app build with explicitly reported local overrides.

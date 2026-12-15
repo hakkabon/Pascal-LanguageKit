@@ -50,3 +50,10 @@ is reused by another candidate.
 Validation: 75 Earley tests, 90 Pascal tests and 461 ModEdit tests pass.
 The fixes are part of the unpublished Earley-Parser 0.10.5 /
 Pascal-LanguageKit 0.10.8 candidates, currently tested through local SwiftPM edits.
+
+
+The declaration-order development candidate now explains the original
+SubroutinesDemo error at `var` and skips repair search entirely (zero search
+states). The timing table above records the preceding general-recovery release.
+Use `swift test --filter PascalDeclarationOrderTests` for the focused work-bound
+and false-positive regression checks. Original source files remain unchanged.

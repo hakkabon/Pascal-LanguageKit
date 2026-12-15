@@ -18,6 +18,8 @@ struct PascalReportedExamplesTests {
         if name == "SubroutinesDemo" {
             #expect(!accepted)
             #expect(!result.parsing.recovered)
+            #expect(result.parsing.metrics.recoverySearchStates == 0)
+            #expect(result.parsing.diagnostics.first?.message.contains("precede procedure and function") == true)
             let range = try #require(result.parsing.diagnostics.first?.range)
             #expect(range.location == (source as NSString).range(of: "var\n  X, Y").location)
             #expect(result.parsing.diagnostics.first?.expected.map(\.rawValue).sorted() == ["BEGIN", "FUNCTION", "PROCEDURE"])
