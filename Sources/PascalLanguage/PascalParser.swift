@@ -122,20 +122,19 @@ public final class PascalParser: @unchecked Sendable {
             let boundary = try recoveryParser.parseBoundary(stream: stream, rules: PascalDeclarationOrder.rules)
             if let issue = PascalDeclarationOrder.diagnostic(boundary, tokens: stream.tokens,
                                                             artifact: languageKit.artifact) {
-                // A block relocation is not a safe punctuation repair. Retain
-                // genuine completed declarations, but skip speculative edits.
-                let fragments = try recoveryParser.availableSyntax(stream: stream,
-                    rules: PascalDeclarationIndex.fragmentRules)
+                let continuation = try PascalDeclarationContinuation.analyze(parser: recoveryParser,
+                    stream: stream, boundary: boundary, issue: issue, artifact: languageKit.artifact)
                 return PascalParseResult(accepted: false, recovered: false,
-                    diagnostics: [issue], recoveryEdits: [], metrics: .init(
-                        configurationCount: 0, forestNodeCount: fragments.nodes.count,
+                    diagnostics: continuation.diagnostics, recoveryEdits: [], metrics: .init(
+                        configurationCount: 0, forestNodeCount: continuation.forest.nodes.count,
                         recoverySearchStates: 0, evidence: .init(
                             strategy: incrementalRequest ? .fallback : .full,
                             fallback: incrementalRequest ? .init(code: "pascal.declarationOrder",
-                                detail: "Native declaration-boundary diagnosis; repair search skipped.") : nil,
+                                detail: "Native grammar checked declaration islands; repair search skipped.") : nil,
                             measurements: [.init(dimension: .chartColumns, reused: 0,
-                                rebuilt: boundary.tokenIndex + 1, strategy: "native-declaration-boundary")])),
-                    declarationForest: fragments)
+                                rebuilt: continuation.columns, strategy: continuation.resumed > 0
+                                    ? "native-declaration-continuation" : "native-declaration-boundary")])),
+                    declarationForest: continuation.forest)
             }
             let recovery = try recoveryParser.parseRecovering(
                 stream: stream,
@@ -247,7 +246,7 @@ public actor PascalLanguageSession {
     }
 }
 
-private struct PascalTokenStream: TokenStream {
+struct PascalTokenStream: TokenStream {
     let source: String
     let tokens: [PascalToken]
 

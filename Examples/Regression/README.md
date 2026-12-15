@@ -57,3 +57,11 @@ SubroutinesDemo error at `var` and skips repair search entirely (zero search
 states). The timing table above records the preceding general-recovery release.
 Use `swift test --filter PascalDeclarationOrderTests` for the focused work-bound
 and false-positive regression checks. Original source files remain unchanged.
+
+
+The continuation candidate also retains the misplaced declaration as a real
+grammar island and recognizes the following body. The original SubroutinesDemo
+remains invalid, with its order error visible, but its main-body uses of X/Y
+can resolve to their actual declarations. No source edit is applied. See
+`PascalDeclarationContinuationTests` for nested scope, partial inspection,
+subsequent-error and bounded-work checks.

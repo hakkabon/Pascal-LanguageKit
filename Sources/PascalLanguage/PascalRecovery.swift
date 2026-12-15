@@ -1,5 +1,6 @@
 import Foundation
 import Earley_Parser
+import Parser
 import Grammar
 import IncrementalParsing
 
@@ -86,14 +87,19 @@ struct PascalDeclarationOrder {
     static let rules = Set(sections.map(\.rule) + ["declaration_part",
         "procedure_or_function_declaration", "compound_statement"])
 
+    static func sectionRule(for kind: PascalTokenKind, artifact: PascalGrammarArtifact) -> String? {
+        sections.first { section in artifact.productions.contains {
+            $0.lhs == section.rule && $0.rhs.first == .terminal(kind.rawValue)
+        } }?.rule
+    }
+
     static func diagnostic(_ boundary: EarleyParseBoundary, tokens: [PascalToken],
                            artifact: PascalGrammarArtifact) -> PascalDiagnostic? {
         guard tokens.indices.contains(boundary.tokenIndex) else { return nil }
         let token = tokens[boundary.tokenIndex]
         guard !boundary.expected.contains(Terminal(string: token.kind.rawValue)),
-              let section = sections.first(where: { section in
-                  artifact.productions.contains { $0.lhs == section.rule
-                      && $0.rhs.first == .terminal(token.kind.rawValue) }
+              let section = sections.first(where: {
+                  $0.rule == sectionRule(for: token.kind, artifact: artifact)
               }) else { return nil }
         let message: String
         if boundary.contexts.contains(where: { $0.rule == "compound_statement"
@@ -124,5 +130,51 @@ struct PascalDeclarationOrder {
                 if case .string(let name) = terminal { return PascalTokenKind(rawValue: name) }
                 return PascalTokenKind(rawValue: terminal.description)
             }.sorted { $0.rawValue < $1.rawValue })
+    }
+}
+
+/// Continue only around complete authored sections. The shared engine owns
+/// fragment recognition, skip views, forest merging and original coordinates.
+/// A bounded number of islands avoids a new speculative recovery search.
+struct PascalDeclarationContinuation {
+    static func analyze(parser: Earley_Parser.EarleyParser, stream: PascalTokenStream,
+                        boundary: EarleyParseBoundary, issue: PascalDiagnostic,
+                        artifact: PascalGrammarArtifact) throws
+        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], resumed: Int, columns: Int) {
+        let rules = PascalDeclarationIndex.fragmentRules.union(PascalDeclarationOrder.rules)
+        var forest = try parser.availableSyntax(stream: stream, rules: PascalDeclarationIndex.fragmentRules)
+        var diagnostics = [issue]
+        var islands: [EarleySyntaxFragment] = []
+        var current = boundary
+        var tokens = stream.tokens
+        var sourceMap: ParseRecoverySourceMap?
+        for _ in 0..<8 {
+            guard tokens.indices.contains(current.tokenIndex),
+                  let rule = PascalDeclarationOrder.sectionRule(for: tokens[current.tokenIndex].kind, artifact: artifact),
+                  let originalIndex = sourceMap == nil ? current.tokenIndex : sourceMap?.originalTokenIndex(at: current.tokenIndex),
+                  let island = try parser.syntaxFragment(stream: stream, at: originalIndex, rule: rule)
+            else { break } // Unfinished declaration: do not hunt for a later begin.
+            islands.append(island)
+            let view = try parser.continueSyntax(stream: stream, past: islands, rules: rules)
+            forest = view.originalForest
+            current = view.recognitionBoundary
+            sourceMap = view.recognitionSourceMap
+            tokens = view.recognitionSourceMap.tokens.compactMap { $0.originalTokenIndex.map { stream.tokens[$0] } }
+            if view.recognitionCompleted { break }
+            if let next = PascalDeclarationOrder.diagnostic(current, tokens: tokens, artifact: artifact) {
+                diagnostics.append(next)
+            } else {
+                let token = tokens.indices.contains(current.tokenIndex) ? tokens[current.tokenIndex] : nil
+                diagnostics.append(.init(severity: .error,
+                    message: token == nil ? "Unexpected end of input after misplaced declaration section."
+                        : "Unexpected token after misplaced declaration section.",
+                    range: token?.range ?? .init(location: stream.source.utf16.count, length: 0),
+                    expected: artifact.tokenDefinitions.filter {
+                        current.expected.contains(Terminal(string: $0.name))
+                    }.map { PascalTokenKind(rawValue: $0.name) }))
+                break
+            }
+        }
+        return (forest, diagnostics, islands.count, current.tokenIndex + 1)
     }
 }

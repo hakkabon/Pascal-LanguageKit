@@ -447,3 +447,48 @@ The candidate requires Earley-Parser 0.10.6 and is intended for Pascal-LanguageK
 0.10.10; neither candidate is published by this increment.
 
 Validation: 77 Earley, 100 Pascal and 462 editor tests pass, as does the normal app build with explicitly reported local overrides.
+
+
+## Continue analysis past misplaced declaration sections
+
+The next increment retains the order error while continuing through complete
+misplaced `const`, `type` or `var` sections. `PascalDeclarationContinuation`
+chooses the section's existing grammar role and delegates recognition and
+resumption to Earley. There is no scan for a later `begin`, secondary grammar,
+text relocation, or replacement lexer.
+
+The engine proves the complete section boundary, recognizes through a private
+skip view, and returns original-coordinate forest fragments. The diagnosed
+section's real declarations are retained alongside completed bodies beyond it.
+Scope and binding projection reuse the existing declaration index. A late
+variable can therefore remain navigable in its actual enclosing routine;
+nested declarations do not leak into an earlier routine or the outer scope.
+
+The original source remains invalid: accepted/recovered are both false, no
+quick fix is offered, and the inspector is explicitly partial. Record-member
+projection is not newly authorized by this partial view. Ordinary completion
+still queries the original grammar prefix, so it may remain unavailable beyond
+the unresolved order error. Recognized declaration islands support ordinary
+binding/navigation and read-only syntax inspection, not compilation.
+
+At most eight sections are continued. An unfinished section stops continuation
+without guessing its end. Another declaration-order failure gets its own
+diagnostic; the first other syntax error is reported at its original range with
+native expectations. Correction clears the errors and returns to normal parsing.
+There is still no minimum-edit repair search on this path.
+
+Runtime budget: 51 net Swift lines added across the existing parser/recovery
+files (1,713 -> 1,764; still nine runtime files). The generic island recognizer,
+forest coordinate projection and skip mapping stay in Earley. Tests exercise
+post-error bindings, nested owners, multiple sections, incomplete declarations,
+original UTF-16 ranges, partial inspection, edited/fresh equivalence and the
+island work limit. The unpublished candidates require Earley-Parser 0.10.7 and
+Pascal-LanguageKit 0.10.11.
+
+
+Continuation charts and fragments are recomputed for each analysis; this does
+not claim incremental continuation reuse across edits. Existing lexical and
+binding reuse remain separate. Final validation passes 81 Earley, 107 Pascal
+and 463 editor tests.
+
+The normal ModEdit app build also passes with both local candidates explicitly reported. Public editor dependency pins are unchanged pending publication.
