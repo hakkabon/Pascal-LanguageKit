@@ -65,3 +65,9 @@ remains invalid, with its order error visible, but its main-body uses of X/Y
 can resolve to their actual declarations. No source edit is applied. See
 `PascalDeclarationContinuationTests` for nested scope, partial inspection,
 subsequent-error and bounded-work checks.
+
+The service follow-up also checks grammar-context completion and record-member
+navigation after complete misplaced sections. Tests cover direct, array and
+pointer receivers, unknown receivers, queries inside sections, and restoration
+of ordinary field diagnostics after correcting declaration order. The invalid
+source keeps its order diagnostic and is never silently accepted.

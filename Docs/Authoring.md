@@ -465,11 +465,16 @@ variable can therefore remain navigable in its actual enclosing routine;
 nested declarations do not leak into an earlier routine or the outer scope.
 
 The original source remains invalid: accepted/recovered are both false, no
-quick fix is offered, and the inspector is explicitly partial. Record-member
-projection is not newly authorized by this partial view. Ordinary completion
-still queries the original grammar prefix, so it may remain unavailable beyond
-the unresolved order error. Recognized declaration islands support ordinary
-binding/navigation and read-only syntax inspection, not compilation.
+quick fix is offered, and the inspector is explicitly partial. Complete diagnosed
+islands now also support grammar-context completion and positive record-member
+navigation. Queries reuse immutable evidence retained by the analysis snapshot;
+there is no second grammar, token scanner or mutable completion cache.
+Only complete islands before the caret enter the query view. Queries inside an
+island remain conservative, and an unresolved earlier syntax error still stops
+recognition. Member completion uses the existing receiver/type policy, including
+array and pointer selectors. Unknown-field diagnostics remain disabled for this
+invalid view; correcting the order restores normal diagnostics. Recognized
+islands support authoring services, not compilation.
 
 At most eight sections are continued. An unfinished section stops continuation
 without guessing its end. Another declaration-order failure gets its own
@@ -482,7 +487,7 @@ files (1,713 -> 1,764; still nine runtime files). The generic island recognizer,
 forest coordinate projection and skip mapping stay in Earley. Tests exercise
 post-error bindings, nested owners, multiple sections, incomplete declarations,
 original UTF-16 ranges, partial inspection, edited/fresh equivalence and the
-island work limit. The unpublished candidates require Earley-Parser 0.10.7 and
+island work limit. The initial continuation shipped in Earley-Parser 0.10.7 and
 Pascal-LanguageKit 0.10.11.
 
 
@@ -492,3 +497,14 @@ binding reuse remain separate. Final validation passes 81 Earley, 107 Pascal
 and 463 editor tests.
 
 The normal ModEdit app build also passes with both local candidates explicitly reported. Public editor dependency pins are unchanged pending publication.
+
+The follow-up service candidate requires Earley-Parser 0.10.8 and
+Pascal-LanguageKit 0.10.12. The engine owns the shared expectation query over
+proven islands; Pascal only selects snapshot evidence and enables its existing
+positive record projection. No new runtime files or editor recognition rules
+are introduced. Continuation queries still rebuild a prefix chart on demand.
+
+Service follow-up runtime budget: 26 net Swift lines (1,764 -> 1,790),
+across the same nine runtime files.
+
+Service follow-up validation: 82 Earley and 113 Pascal tests pass.

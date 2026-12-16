@@ -120,7 +120,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
            before.dropLast().last?.kind.rawValue != "END" {
             guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location <= dot.range.location }) else { return [] }
             return try await session.memberCompletions(source: currentText,
-                tokens: analysis.lexing.lexed.tokens, dot: dot.range.location).map {
+                tokens: analysis.lexing.lexed.tokens, dot: dot.range.location,
+                fragments: analysis.parsing.continuationFragments).map {
                     ToolingCompletionItem(label: $0.name, kind: .field,
                         detail: "Pascal record field", insertText: $0.name)
                 }.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
@@ -129,7 +130,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         // still owns scope and visibility. Do not maintain a Pascal keyword
         // table or infer syntax from neighboring token names in this adapter.
         guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location < offset }) else { return [] }
-        let expected = try await session.expectedTerminals(source: currentText, tokens: before)
+        let expected = try await session.expectedTerminals(source: currentText, tokens: before,
+            fragments: analysis.parsing.continuationFragments)
         let keywords = languageKit.artifact.tokenDefinitions
             .filter { $0.role == .keyword && expected.contains($0.name) }
             .map {

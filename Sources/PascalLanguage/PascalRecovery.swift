@@ -140,8 +140,9 @@ struct PascalDeclarationContinuation {
     static func analyze(parser: Earley_Parser.EarleyParser, stream: PascalTokenStream,
                         boundary: EarleyParseBoundary, issue: PascalDiagnostic,
                         artifact: PascalGrammarArtifact) throws
-        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], resumed: Int, columns: Int) {
+        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], islands: [EarleySyntaxFragment], columns: Int) {
         let rules = PascalDeclarationIndex.fragmentRules.union(PascalDeclarationOrder.rules)
+            .union(["variable", "type_definition", "variable_declaration"])
         var forest = try parser.availableSyntax(stream: stream, rules: PascalDeclarationIndex.fragmentRules)
         var diagnostics = [issue]
         var islands: [EarleySyntaxFragment] = []
@@ -175,6 +176,6 @@ struct PascalDeclarationContinuation {
                 break
             }
         }
-        return (forest, diagnostics, islands.count, current.tokenIndex + 1)
+        return (forest, diagnostics, islands, current.tokenIndex + 1)
     }
 }

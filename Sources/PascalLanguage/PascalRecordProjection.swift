@@ -21,7 +21,7 @@ struct PascalRecordProjection {
     private(set) var memberCandidates: [Int: [PascalSymbol]] = [:]
 
     init(forest: ParseForestSnapshot?, sourceMap: ParseRecoverySourceMap? = nil,
-         tokens: [PascalToken], declarations: PascalDeclarationIndex) {
+         tokens: [PascalToken], declarations: PascalDeclarationIndex, allowDiagnostics: Bool = true) {
         guard let forest else { return }
         let syntax = PascalSyntax(forest: forest, sourceMap: sourceMap, tokens: tokens)
         let lookup = ToolingSemanticIndex(symbols: declarations.symbols.map {
@@ -138,7 +138,7 @@ struct PascalRecordProjection {
         // Negative evidence needs a stronger gate than navigation. Repairs,
         // ambiguous forests and duplicate declarations can hide a real member;
         // do not turn those uncertain cases into cascading semantic errors.
-        let canDiagnose = sourceMap == nil && forest.ambiguityNodes.isEmpty && declarations.diagnostics.isEmpty
+        let canDiagnose = allowDiagnostics && sourceMap == nil && forest.ambiguityNodes.isEmpty && declarations.diagnostics.isEmpty
         var missingFields: Set<Int> = []
         var bindings: [Int: Set<String>] = [:]
         for variable in syntax.nodes("variable") {

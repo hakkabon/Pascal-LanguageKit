@@ -29,8 +29,12 @@ public struct PascalParseResult: Sendable, Equatable {
     var semanticForest: ParseForestSnapshot? = nil
     var semanticSourceMap: ParseRecoverySourceMap? = nil
     // Completed original-source islands retain ordinary scopes when recovery
-    // fails. They do not authorize record navigation or claim parse success.
+    // fails. Record queries additionally require proven continuation islands;
+    // this forest alone never claims parse success.
     var declarationForest: ParseForestSnapshot? = nil
+    // Immutable, grammar-proven islands belong to this analysis snapshot.
+    // Queries reuse their source/grammar guards, never a mutable parser cache.
+    var continuationFragments: [EarleySyntaxFragment] = []
 }
 
 /// Generalized parser for the Pascal trial. Pascal's overlapping designators
@@ -51,20 +55,31 @@ public final class PascalParser: @unchecked Sendable {
         recoveryParser = Earley_Parser.EarleyParser(grammar: grammar)
     }
 
-    func expectedTerminals(source: String, tokens: [PascalToken]) throws -> Set<String> {
-        try Set(recoveryParser.expectedTerminals(after:
-            PascalTokenStream(source: source, tokens: tokens)).map(terminalName))
+    func expectedTerminals(source: String, tokens: [PascalToken],
+                           fragments: [EarleySyntaxFragment] = []) throws -> Set<String> {
+        guard let past = queryIslands(fragments, before: tokens.count) else { return [] }
+        return try Set(recoveryParser.expectedTerminals(after:
+            PascalTokenStream(source: source, tokens: tokens), past: past).map(terminalName))
+    }
+
+    /// Never remove a partial island at the caret or import declarations from
+    /// after it. Token counts here refer to the original contiguous prefix.
+    private func queryIslands(_ fragments: [EarleySyntaxFragment], before count: Int) -> [EarleySyntaxFragment]? {
+        guard !fragments.contains(where: { $0.originalTokenRange.contains(count) }) else { return nil }
+        return fragments.filter { $0.originalTokenRange.upperBound <= count }
     }
 
     /// Completion recognizes only the prefix through the authored dot. It does
     /// not repair the document, mutate the live chart, or parse receiver text a
     /// second way. Declaration/type roles and selector semantics stay shared.
-    func memberCompletions(source: String, tokens: [PascalToken], dot: Int) throws -> [PascalSymbol] {
+    func memberCompletions(source: String, tokens: [PascalToken], dot: Int,
+                           fragments: [EarleySyntaxFragment] = []) throws -> [PascalSymbol] {
         let prefix = tokens.filter { !$0.isEndOfInput && $0.range.location <= dot }
-        let forest = try recoveryParser.availableSyntax(
-            stream: PascalTokenStream(source: source, tokens: prefix),
-            rules: PascalDeclarationIndex.fragmentRules.union([
-                "type_definition", "variable_declaration", "variable"]))
+        guard let past = queryIslands(fragments, before: prefix.count) else { return [] }
+        let stream = try PascalTokenStream(source: source, tokens: prefix)
+        let rules = PascalDeclarationIndex.fragmentRules.union(["type_definition", "variable_declaration", "variable"])
+        let forest = past.isEmpty ? try recoveryParser.availableSyntax(stream: stream, rules: rules)
+            : try recoveryParser.continueSyntax(stream: stream, past: past, rules: rules).originalForest
         let declarations = PascalDeclarationIndex(tokens: prefix, forest: forest, sourceMap: nil)
         return PascalRecordProjection(forest: forest, tokens: prefix,
             declarations: declarations).memberCandidates[dot] ?? []
@@ -132,9 +147,9 @@ public final class PascalParser: @unchecked Sendable {
                             fallback: incrementalRequest ? .init(code: "pascal.declarationOrder",
                                 detail: "Native grammar checked declaration islands; repair search skipped.") : nil,
                             measurements: [.init(dimension: .chartColumns, reused: 0,
-                                rebuilt: continuation.columns, strategy: continuation.resumed > 0
+                                rebuilt: continuation.columns, strategy: !continuation.islands.isEmpty
                                     ? "native-declaration-continuation" : "native-declaration-boundary")])),
-                    declarationForest: continuation.forest)
+                    declarationForest: continuation.forest, continuationFragments: continuation.islands)
             }
             let recovery = try recoveryParser.parseRecovering(
                 stream: stream,
@@ -204,12 +219,14 @@ public actor PascalLanguageSession {
         tokenizer = PascalIncrementalTokenizer(languageKit: languageKit)
     }
 
-    func expectedTerminals(source: String, tokens: [PascalToken]) throws -> Set<String> {
-        try parser.expectedTerminals(source: source, tokens: tokens)
+    func expectedTerminals(source: String, tokens: [PascalToken],
+                           fragments: [EarleySyntaxFragment] = []) throws -> Set<String> {
+        try parser.expectedTerminals(source: source, tokens: tokens, fragments: fragments)
     }
 
-    func memberCompletions(source: String, tokens: [PascalToken], dot: Int) throws -> [PascalSymbol] {
-        try parser.memberCompletions(source: source, tokens: tokens, dot: dot)
+    func memberCompletions(source: String, tokens: [PascalToken], dot: Int,
+                           fragments: [EarleySyntaxFragment] = []) throws -> [PascalSymbol] {
+        try parser.memberCompletions(source: source, tokens: tokens, dot: dot, fragments: fragments)
     }
 
     public func analyze(
@@ -229,6 +246,7 @@ public actor PascalLanguageSession {
             revision: snapshot.revision, tokens: lexing.lexed.tokens,
             forest: parsing.semanticForest, sourceMap: parsing.semanticSourceMap,
             declarationForest: parsing.declarationForest,
+            continuedRecords: !parsing.continuationFragments.isEmpty,
             reusingPrevious: incrementalRequest && lexing.metrics.incremental)
         previousRevision = snapshot.revision
         return PascalAnalysis(

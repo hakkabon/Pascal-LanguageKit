@@ -100,12 +100,17 @@ struct PascalIncrementalSemanticAnalyzer {
         forest: ParseForestSnapshot? = nil,
         sourceMap: ParseRecoverySourceMap? = nil,
         declarationForest: ParseForestSnapshot? = nil,
+        continuedRecords: Bool = false,
         reusingPrevious: Bool
     ) -> PascalSemanticModel {
         let significant = tokens.filter { !$0.isEndOfInput }
         let declarations = PascalDeclarationIndex(tokens: significant,
             forest: forest ?? declarationForest, sourceMap: forest == nil ? nil : sourceMap)
-        let records = PascalRecordProjection(forest: forest, sourceMap: sourceMap, tokens: significant, declarations: declarations)
+        // Positive record witnesses may come from the continued original forest.
+        // A rejected document must never produce negative field diagnostics.
+        let records = PascalRecordProjection(forest: forest ?? (continuedRecords ? declarationForest : nil),
+            sourceMap: forest == nil ? nil : sourceMap, tokens: significant,
+            declarations: declarations, allowDiagnostics: !continuedRecords)
         let symbols = declarations.symbols + records.symbols
         let symbolsByID = Dictionary(uniqueKeysWithValues: symbols.map { ($0.id, $0) })
         let lookup = ToolingSemanticIndex(

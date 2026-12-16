@@ -94,6 +94,73 @@ struct PascalDeclarationContinuationTests {
         #expect(corrected.parsing.diagnostics.isEmpty)
     }
 
+    // Query the original snapshot: continuation islands are recognition evidence,
+    // never edits applied to the user's document.
+    @Test(arguments: ["item.", "item.Va", "items[1].", "node^."])
+    func continuedMemberCompletionUsesReceiverTypes(access: String) async throws {
+        let source = "program D; type R = record Value: integer end; A = array[1..2] of R; "
+            + "procedure P; begin end; var item: R; items: A; node: ^R; begin " + access
+        let provider = PascalProviderSession()
+        _ = try await provider.analyze(.init(text: source, revision: .init(1)), change: nil)
+        let items = try await provider.completions(at: SourceLineMap(source).position(of: source.utf16.count))
+        #expect(items.map(\.label) == ["Value"])
+    }
+
+    @Test func ordinaryCompletionUsesContinuedGrammarContext() async throws {
+        let source = "program D; procedure P; begin end; var flag: boolean; begin if flag "
+        let provider = PascalProviderSession()
+        _ = try await provider.analyze(.init(text: source, revision: .init(1)), change: nil)
+        let items = try await provider.completions(at: SourceLineMap(source).position(of: source.utf16.count))
+        #expect(items.contains { $0.label.lowercased() == "then" })
+        #expect(!items.contains { $0.label.lowercased() == "program" })
+    }
+
+    @Test func continuedFieldBindingsKeepLocationsButSuppressNegativeDiagnostics() async throws {
+        let source = "{😀} program D; type R = record Value: integer end; procedure P; begin end; "
+            + "var item: R; begin item.Value := item.Missing end."
+        let result = try await PascalLanguageSession().analyze(.init(text: source, revision: .init(1)))
+        let text = source as NSString
+        #expect(result.semantics.toolingIndex.symbol(at: text.range(of: "Value :=").location)?.declarationRange.location
+            == text.range(of: "Value: integer").location)
+        #expect(result.semantics.diagnostics.isEmpty)
+        #expect(result.parsing.diagnostics.count == 1)
+    }
+
+    @Test(arguments: ["missing.", "item^."])
+    func continuedInvalidReceiversNeverFallBackToGlobals(access: String) async throws {
+        let source = "program D; type R = record Value: integer end; procedure P; begin end; "
+            + "var item: R; begin " + access
+        let provider = PascalProviderSession()
+        _ = try await provider.analyze(.init(text: source, revision: .init(1)), change: nil)
+        #expect(try await provider.completions(at: SourceLineMap(source).position(of: source.utf16.count)).isEmpty)
+    }
+
+    @Test func queriesInsideAnIslandRemainConservative() async throws {
+        let source = "program D; procedure P; begin end; var item: integer; begin item := 1 end."
+        let provider = PascalProviderSession()
+        _ = try await provider.analyze(.init(text: source, revision: .init(1)), change: nil)
+        let caret = (source as NSString).range(of: "integer").location
+        #expect(try await provider.completions(at: SourceLineMap(source).position(of: caret)).isEmpty)
+    }
+
+    @Test func fixingOrderRestoresNormalFieldDiagnostics() async throws {
+        let bad = "program D; type R = record Value: integer end; procedure P; begin end; "
+            + "var item: R; begin item.Missing := 1 end."
+        let good = "program D; type R = record Value: integer end; var item: R; "
+            + "procedure P; begin end; begin item.Missing := 1 end."
+        let session = PascalLanguageSession()
+        let before = SourceSnapshot(text: bad, revision: .init(1))
+        let invalid = try await session.analyze(before)
+        #expect(invalid.semantics.diagnostics.isEmpty)
+        let change = try SourceEdit(baseRevision: before.revision,
+            range: .init(location: 0, length: bad.utf16.count), replacement: good).applying(to: before)
+        let corrected = try await session.analyze(change.after, change: change)
+        let fresh = try await PascalLanguageSession().analyze(change.after)
+        #expect(corrected.parsing.accepted)
+        #expect(corrected.semantics.diagnostics == fresh.semantics.diagnostics)
+        #expect(corrected.semantics.diagnostics.count == 1)
+    }
+
     @Test func continuationWorkIsBoundedByTheIslandLimit() async throws {
         let source = "program D; procedure P; begin end; "
             + (0..<12).map { "var value\($0): integer; " }.joined() + "begin end."
