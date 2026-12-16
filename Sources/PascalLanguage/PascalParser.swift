@@ -20,6 +20,7 @@ public enum PascalRecoveryEdit: Sendable, Equatable {
 public struct PascalParseResult: Sendable, Equatable {
     /// `true` only for an input accepted without repair.
     public let accepted: Bool
+    /// Whole-input recovery succeeded; a suggested local fix alone is insufficient.
     public let recovered: Bool
     public let diagnostics: [PascalDiagnostic]
     public let recoveryEdits: [PascalRecoveryEdit]
@@ -35,6 +36,9 @@ public struct PascalParseResult: Sendable, Equatable {
     // Immutable, grammar-proven islands belong to this analysis snapshot.
     // Queries reuse their source/grammar guards, never a mutable parser cache.
     var continuationFragments: [EarleySyntaxFragment] = []
+    // A proven local fix can coexist with an unrepaired declaration-order error.
+    // These indices link only those edits; recovered still describes the whole input.
+    var recoveryDiagnosticIndices: [Int] = []
 }
 
 /// Generalized parser for the Pascal trial. Pascal's overlapping designators
@@ -140,7 +144,7 @@ public final class PascalParser: @unchecked Sendable {
                 let continuation = try PascalDeclarationContinuation.analyze(parser: recoveryParser,
                     stream: stream, boundary: boundary, issue: issue, artifact: languageKit.artifact)
                 return PascalParseResult(accepted: false, recovered: false,
-                    diagnostics: continuation.diagnostics, recoveryEdits: [], metrics: .init(
+                    diagnostics: continuation.diagnostics, recoveryEdits: continuation.repair.map { [$0.edit] } ?? [], metrics: .init(
                         configurationCount: 0, forestNodeCount: continuation.forest.nodes.count,
                         recoverySearchStates: 0, evidence: .init(
                             strategy: incrementalRequest ? .fallback : .full,
@@ -149,7 +153,8 @@ public final class PascalParser: @unchecked Sendable {
                             measurements: [.init(dimension: .chartColumns, reused: 0,
                                 rebuilt: continuation.columns, strategy: !continuation.islands.isEmpty
                                     ? "native-declaration-continuation" : "native-declaration-boundary")])),
-                    declarationForest: continuation.forest, continuationFragments: continuation.islands)
+                    declarationForest: continuation.forest, continuationFragments: continuation.islands,
+                    recoveryDiagnosticIndices: continuation.repair.map { [$0.diagnosticIndex] } ?? [])
             }
             let recovery = try recoveryParser.parseRecovering(
                 stream: stream,

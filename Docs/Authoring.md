@@ -465,7 +465,7 @@ variable can therefore remain navigable in its actual enclosing routine;
 nested declarations do not leak into an earlier routine or the outer scope.
 
 The original source remains invalid: accepted/recovered are both false, no
-quick fix is offered, and the inspector is explicitly partial. Complete diagnosed
+relocation quick fix is offered, and the inspector is explicitly partial. Complete diagnosed
 islands now also support grammar-context completion and positive record-member
 navigation. Queries reuse immutable evidence retained by the analysis snapshot;
 there is no second grammar, token scanner or mutable completion cache.
@@ -508,3 +508,36 @@ Service follow-up runtime budget: 26 net Swift lines (1,764 -> 1,790),
 across the same nine runtime files.
 
 Service follow-up validation: 82 Earley and 113 Pascal tests pass.
+
+## Missing colon in a misplaced variable section
+
+A complete variable-name list followed by a missing colon can now have its own
+focused diagnostic and linked `:` insertion alongside the declaration-order
+error. Earley proves the one insertion against the same authored section rule;
+Pascal selects the `variable_names` role and the literal colon definition.
+Renaming the terminal does not change the policy, and a grammar that omits the
+colon does not receive an invented repair.
+
+Both accepted and recovered remain false. The repair link refers only to the
+colon diagnostic, not the order issue. A rejected snapshot may therefore offer
+a locally proven repair without implying whole-document recovery. Before the
+user applies it, no synthetic variable declaration enters semantics or the
+continuation islands. After application, normal analysis proves the complete
+section, restores the existing continuation services and retains its order
+error. Reordering the section then returns to normal accepted analysis.
+
+A missing type, missing separator, two missing colons, or a nested record-field
+colon does not qualify. An unfinished later declaration prevents proof of the
+whole section. The policy never guesses where a body begins and never offers a
+source relocation. Recovery search states remain zero: this is one directed
+native proof, not a generalized repair search or a claim of chart reuse.
+
+The candidate requires Earley-Parser 0.10.9 and is intended for
+Pascal-LanguageKit 0.10.13. It adds 24 net runtime Swift lines in the two existing
+parser/recovery files (1,790 -> 1,814; nine files), with the generic 57-line net
+proof facility in Earley. See `PascalMisplacedColonTests` for linked edits,
+UTF-16 ranges, terminal renaming, grammar authority and edited/fresh checks.
+
+Validation: all 83 Earley, 117 Pascal and 466 editor tests pass. The editor
+window regression covers ghost placement, linked Problems, apply/undo, stale
+rejection, continued navigation and correction of the remaining order error.

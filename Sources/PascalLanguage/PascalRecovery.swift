@@ -24,15 +24,19 @@ struct PascalRecoveryProjection {
                 })
         }
         diagnostics = issues
-        guard result.recovered, result.recoveryEdits.count == issues.count else {
+        let links = result.recovered ? Array(issues.indices) : result.recoveryDiagnosticIndices
+        guard result.recoveryEdits.count == links.count,
+              links.allSatisfy({ issues.indices.contains($0) }) else {
             edits = []
             return
         }
-        // Earley's generalized recovery emits one diagnostic per edit, in
-        // script order. Its diagnostic ranges refer to the original source.
+        // Generalized recovery links one diagnostic per edit in script order;
+        // a focused proof explicitly links only its repairable subset. Both
+        // paths use diagnostic ranges in the original source.
         // Script token indices refer to an evolving repaired stream and must
         // not be looked up in the original token array after earlier repairs.
-        edits = zip(result.recoveryEdits, issues).compactMap { repair, issue in
+        edits = zip(result.recoveryEdits, links).compactMap { repair, index in
+            let issue = issues[index]
             let range = issue.range
             guard range.location >= 0, range.upperBound <= source.utf16.count,
                   let bounds = Range(NSRange(location: range.location, length: range.length), in: source)
@@ -140,21 +144,36 @@ struct PascalDeclarationContinuation {
     static func analyze(parser: Earley_Parser.EarleyParser, stream: PascalTokenStream,
                         boundary: EarleyParseBoundary, issue: PascalDiagnostic,
                         artifact: PascalGrammarArtifact) throws
-        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], islands: [EarleySyntaxFragment], columns: Int) {
+        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], islands: [EarleySyntaxFragment], columns: Int, repair: (edit: PascalRecoveryEdit, diagnosticIndex: Int)?) {
         let rules = PascalDeclarationIndex.fragmentRules.union(PascalDeclarationOrder.rules)
             .union(["variable", "type_definition", "variable_declaration"])
         var forest = try parser.availableSyntax(stream: stream, rules: PascalDeclarationIndex.fragmentRules)
         var diagnostics = [issue]
         var islands: [EarleySyntaxFragment] = []
+        var repair: (edit: PascalRecoveryEdit, diagnosticIndex: Int)?
         var current = boundary
         var tokens = stream.tokens
         var sourceMap: ParseRecoverySourceMap?
         for _ in 0..<8 {
             guard tokens.indices.contains(current.tokenIndex),
                   let rule = PascalDeclarationOrder.sectionRule(for: tokens[current.tokenIndex].kind, artifact: artifact),
-                  let originalIndex = sourceMap == nil ? current.tokenIndex : sourceMap?.originalTokenIndex(at: current.tokenIndex),
-                  let island = try parser.syntaxFragment(stream: stream, at: originalIndex, rule: rule)
-            else { break } // Unfinished declaration: do not hunt for a later begin.
+                  let originalIndex = sourceMap == nil ? current.tokenIndex : sourceMap?.originalTokenIndex(at: current.tokenIndex)
+            else { break }
+            guard let island = try parser.syntaxFragment(stream: stream, at: originalIndex, rule: rule) else {
+                // Limit this policy to a missing colon in a variable section.
+                // Resolve authored spelling, not a hard-coded terminal name.
+                // The engine must prove the entire repaired section first;
+                // until the user applies it, retain only earlier real islands.
+                if rule == "variable_decl_part", let colon = artifact.tokenDefinitions.first(where: {
+                    if case .literal(":") = $0.matcher { return true }; return false
+                }), let proof = try parser.syntaxInsertion(stream: stream, at: originalIndex,
+                    rule: rule, terminal: Terminal(string: colon.name), following: "variable_names") {
+                    repair = (.insert(terminal: colon.name, atToken: proof.tokenIndex), diagnostics.count)
+                    diagnostics.append(.init(severity: .error, message: "Missing ':' in variable declaration.",
+                        range: proof.range, expected: [.init(rawValue: colon.name)]))
+                }
+                break
+            }
             islands.append(island)
             let view = try parser.continueSyntax(stream: stream, past: islands, rules: rules)
             forest = view.originalForest
@@ -176,6 +195,6 @@ struct PascalDeclarationContinuation {
                 break
             }
         }
-        return (forest, diagnostics, islands, current.tokenIndex + 1)
+        return (forest, diagnostics, islands, current.tokenIndex + 1, repair)
     }
 }
