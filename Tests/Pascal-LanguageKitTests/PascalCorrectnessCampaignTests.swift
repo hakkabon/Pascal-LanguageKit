@@ -1,0 +1,134 @@
+import Foundation
+import IncrementalParsing
+import LanguageTooling
+import Testing
+@testable import PascalLanguage
+
+/// A finite edit/fresh campaign over the user's reported programs. Timings are
+/// observations, never CI pass/fail limits. Compare public meaning and ranges,
+/// not session-local token/symbol identities or engine work counters.
+@Suite(.serialized)
+struct PascalCorrectnessCampaignTests {
+    struct Case: Sendable {
+        let file: String
+        let name: String
+        let needle: String
+        let replacement: String
+    }
+    static let cases: [Case] = [
+        .init(file: "DataTypesDemo", name: "record-colon", needle: "ID: integer;", replacement: "ID integer;"),
+        .init(file: "DataTypesDemo", name: "final-end", needle: "end.", replacement: "."),
+        .init(file: "FixedArrayDemo", name: "array-bracket", needle: "array[-2..2]", replacement: "array[-2..2"),
+        .init(file: "FixedArrayDemo", name: "header-semicolon", needle: "program FixedArrayDemo;", replacement: "program FixedArrayDemo"),
+        .init(file: "SubroutinesDemoCorrected", name: "parameter-colon", needle: "procedure Swap(var A, B: integer);", replacement: "procedure Swap(var A, B integer);"),
+        .init(file: "SubroutinesDemoCorrected", name: "call-parenthesis", needle: "Factorial(5)", replacement: "Factorial(5"),
+        .init(file: "ControlFlowDemo", name: "case-of", needle: "case Grade of", replacement: "case Grade"),
+        .init(file: "ControlFlowDemo", name: "for-do", needle: "for i := 1 to 10 do", replacement: "for i := 1 to 10")
+    ]
+
+    @Test(arguments: cases)
+    func reportedProgramsSurviveErrorAndRestoration(example: Case) async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Regression/" + example.file + ".pas")
+        let text = "{😀}\n" + (try String(contentsOf: url, encoding: .utf8))
+        let session = PascalLanguageSession()
+        let initial = SourceSnapshot(text: text, revision: .init(1))
+        let before = try await session.analyze(initial)
+        #expect(before.parsing.accepted)
+        let range = (text as NSString).range(of: example.needle, options: .backwards)
+        try #require(range.location != NSNotFound, "Missing campaign anchor: \(example.name)")
+        let change = try SourceEdit(baseRevision: initial.revision,
+            range: .init(location: range.location, length: range.length), replacement: example.replacement).applying(to: initial)
+        let clock = ContinuousClock()
+        var start = clock.now
+        let edited = try await session.analyze(change.after, change: change)
+        let editTime = start.duration(to: clock.now)
+        start = clock.now
+        let fresh = try await PascalLanguageSession().analyze(change.after)
+        let freshTime = start.duration(to: clock.now)
+        equivalent(edited, fresh)
+        #expect(!edited.parsing.accepted)
+        let recovered = edited.parsing.recovered
+        #expect(recovered)
+        #expect(!edited.parsing.diagnostics.isEmpty)
+        #expect(edited.parsing.metrics.recoverySearchStates <= 2_000)
+        for issue in edited.parsing.diagnostics + edited.semantics.diagnostics {
+            #expect(issue.range.location >= 0 && issue.range.upperBound <= change.after.text.utf16.count)
+            #expect(Range(NSRange(location: issue.range.location, length: issue.range.length), in: change.after.text) != nil)
+        }
+        let restore = try SourceEdit(baseRevision: change.after.revision,
+            range: .init(location: range.location, length: example.replacement.utf16.count),
+            replacement: example.needle).applying(to: change.after)
+        start = clock.now
+        let restored = try await session.analyze(restore.after, change: restore)
+        let restoreTime = start.duration(to: clock.now)
+        let restoredFresh = try await PascalLanguageSession().analyze(restore.after)
+        equivalent(restored, restoredFresh)
+        #expect(restore.after.text == text)
+        #expect(restored.parsing.accepted && restored.parsing.diagnostics.isEmpty)
+        #expect(restored.semantics.diagnostics.isEmpty)
+        #expect(bindings(restored) == bindings(before))
+        print("PASCAL-CAMPAIGN \(example.file).\(example.name) edit=\(editTime) fresh=\(freshTime) restore=\(restoreTime) states=\(edited.parsing.metrics.recoverySearchStates)")
+    }
+
+    @Test func providerQueriesMatchFreshThroughBrokenAndRestoredRecords() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Regression/DataTypesDemo.pas")
+        let source = "{😀}\n" + (try String(contentsOf: url, encoding: .utf8))
+        var snapshot = SourceSnapshot(text: source, revision: .init(1))
+        let provider = PascalProviderSession(documentURI: "file:///DataTypesDemo.pas")
+        var change: SourceChange?
+        for step in 0..<3 {
+            if step > 0 {
+                let colon = (snapshot.text as NSString).range(of: step == 1 ? "ID:" : "ID integer").location + 2
+                try #require(colon >= 2 && colon < snapshot.text.utf16.count)
+                change = try SourceEdit(baseRevision: snapshot.revision,
+                    range: .init(location: colon, length: step == 1 ? 1 : 0),
+                    replacement: step == 1 ? "" : ":").applying(to: snapshot)
+                snapshot = try #require(change).after
+            }
+            _ = try await provider.analyze(snapshot, change: change)
+            let fresh = PascalProviderSession(documentURI: "file:///DataTypesDemo.pas")
+            _ = try await fresh.analyze(snapshot, change: nil)
+            let use = (snapshot.text as NSString).range(of: "Student.ID").location
+            try #require(use != NSNotFound)
+            let position = SourceLineMap(snapshot.text).position(of: use + "Student.".utf16.count)
+            let completions = try await provider.completions(at: position)
+            #expect(completions == (try await fresh.completions(at: position)))
+            #expect(try await provider.definition(at: position) == fresh.definition(at: position))
+            if step != 1 { #expect(completions.contains { $0.label == "ID" }) }
+        }
+        #expect(snapshot.text == source)
+    }
+
+    private func equivalent(_ edited: PascalAnalysis, _ fresh: PascalAnalysis) {
+        #expect(edited.lexing.lexed.tokens.map(\.kind) == fresh.lexing.lexed.tokens.map(\.kind))
+        #expect(edited.lexing.lexed.tokens.map(\.range) == fresh.lexing.lexed.tokens.map(\.range))
+        #expect(edited.lexing.lexed.tokens.map(\.lexeme) == fresh.lexing.lexed.tokens.map(\.lexeme))
+        #expect(edited.parsing.diagnostics.map(\.severity) == fresh.parsing.diagnostics.map(\.severity))
+        #expect(edited.parsing.accepted == fresh.parsing.accepted)
+        #expect(edited.parsing.recovered == fresh.parsing.recovered)
+        #expect(edited.parsing.diagnostics.map(\.message) == fresh.parsing.diagnostics.map(\.message))
+        #expect(edited.parsing.diagnostics.map(\.range) == fresh.parsing.diagnostics.map(\.range))
+        #expect(edited.parsing.diagnostics.map(\.expected) == fresh.parsing.diagnostics.map(\.expected))
+        #expect(edited.parsing.recoveryEdits == fresh.parsing.recoveryEdits)
+        #expect(edited.semantics.diagnostics.map(\.message) == fresh.semantics.diagnostics.map(\.message))
+        #expect(edited.semantics.diagnostics.map(\.range) == fresh.semantics.diagnostics.map(\.range))
+        #expect(edited.semantics.symbols.map { "\($0.kind):\($0.name):\($0.declarationRange)" }.sorted()
+            == fresh.semantics.symbols.map { "\($0.kind):\($0.name):\($0.declarationRange)" }.sorted())
+        #expect(bindings(edited) == bindings(fresh))
+        #expect(edited.semantics.semanticTokens == fresh.semantics.semanticTokens)
+    }
+
+    private func bindings(_ analysis: PascalAnalysis) -> [String] {
+        let symbols = Dictionary(uniqueKeysWithValues: analysis.semantics.symbols.map { ($0.id, $0) })
+        for reference in analysis.semantics.references {
+            #expect(symbols[reference.symbolID] != nil)
+        }
+        return analysis.semantics.references.map {
+            "\($0.range):\($0.role):\(symbols[$0.symbolID]?.name ?? "<missing>"):\(String(describing: symbols[$0.symbolID]?.declarationRange))"
+        }.sorted()
+    }
+}

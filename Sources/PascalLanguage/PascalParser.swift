@@ -319,7 +319,7 @@ private func ecosystemGrammar(_ artifact: PascalGrammarArtifact) -> Grammar {
 /// grammar. Keeping a second list of token names previously let RPAREN drift
 /// away from the grammar's RIGHT_PAREN and silently weakened recovery.
 private func pascalRecoveryCandidates(_ artifact: PascalGrammarArtifact) -> [Terminal] {
-    [";", ".", "end", "then", "do", ")", "]", ",", ":"].compactMap { spelling in
+    [";", ".", "end", "then", "do", "of", ")", "]", ",", ":"].compactMap { spelling in
         artifact.tokenDefinitions.first { definition in
             switch definition.matcher {
             case .literal(let value): return value == spelling

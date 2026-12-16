@@ -4,8 +4,9 @@ An external language kit used to validate the Incremental Parsing platform with
 a language developed independently of PL/0.
 
 **Changing this kit? Start with the [authoring guide and maintenance review](Docs/Authoring.md).**
-It maps language changes to files, reports the code budget and links the generic
-language-kit roadmap in Incremental-Parsing.
+It maps language changes to files and links the generic language-kit roadmap.
+The [architecture verdict](Docs/ArchitectureVerdict.md) records the current
+correctness, reuse and maintenance assessment.
 
 The current grammar is a compact but substantial Pascal core. It includes
 constants and types, arrays, records, sets, files and pointers, variables,
@@ -234,7 +235,7 @@ on a known fixed record produces a source-ranged error. This reuses field
 navigation's alias, array and pointer policy. Recovery, duplicate declarations,
 variant records and unknown receiver types suppress the check. No spelling guess
 is applied automatically. Select the unknown name and invoke member completion
-to choose an actual field. See [the maintenance guide](Docs/Authoring.md#step-5-a-bounded-semantic-diagnostic)
+to choose an actual field. See [the maintenance guide](Docs/AuthoringHistory.md#step-5-a-bounded-semantic-diagnostic)
 for the deliberately conservative limits and measured code budget.
 
 
