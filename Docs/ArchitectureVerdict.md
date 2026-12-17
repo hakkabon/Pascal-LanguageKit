@@ -91,3 +91,17 @@ consumers can adopt it. No shared engine or tooling release is needed for that
 preference change. ModEdit remains uncommitted and unpushed.
 The normal app build and packaged-resource verification also pass with the
 Pascal candidate explicitly reported as the only local override.
+
+## Recovery responsiveness follow-up
+
+The [shared-engine follow-up](Measurements/RecoveryResponsiveness.md) reduces
+this fixture's measured optimized edited-analysis median from about 0.58 to
+0.44 seconds, with the same selected repair and 1,939-state search. Earley caches
+immutable production hashing and reuses the failed-original chart inside
+recovery. No Pascal runtime code or new public API is required. The remaining
+latency and near-cap work still qualify product-readiness claims.
+
+Pascal 0.10.14 is now published and adopted in ModEdit. The responsiveness work
+is the local Earley 0.10.10 candidate; only that engine needs publication before
+standalone consumers can use the optimization. The earlier closing measurements
+above describe their original release state.
