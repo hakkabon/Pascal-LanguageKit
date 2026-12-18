@@ -250,3 +250,6 @@ ranges and real token spellings use the parser-owned source map. Grammar's
 generated-rule metadata hides lowering helpers without label heuristics. Empty grammar
 productions are distinct from missing recovery tokens. The API is available in
 Pascal 0.10.7 with Parser 0.12.3, through normal public package dependencies.
+
+Semantic models retain their shared navigation index; see
+[semantic query ownership](Docs/SemanticQueries.md).

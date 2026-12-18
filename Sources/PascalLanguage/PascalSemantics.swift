@@ -71,8 +71,22 @@ public struct PascalSemanticModel: Sendable, Equatable {
     public let diagnostics: [PascalDiagnostic]
     public let reuseMetrics: PascalSemanticReuseMetrics
 
-    public var toolingIndex: ToolingSemanticIndex {
-        ToolingSemanticIndex(
+    /// One immutable navigation projection per completed analysis. The binder's
+    /// temporary declaration lookup is separate from this final, reference-aware index.
+    public let toolingIndex: ToolingSemanticIndex
+
+    init(revision: SourceRevision, symbols: [PascalSymbol],
+         references: [PascalSymbolReference], scopes: [ToolingScope],
+         semanticTokens: [PascalSemanticToken], diagnostics: [PascalDiagnostic],
+         reuseMetrics: PascalSemanticReuseMetrics) {
+        self.revision = revision
+        self.symbols = symbols
+        self.references = references
+        self.scopes = scopes
+        self.semanticTokens = semanticTokens
+        self.diagnostics = diagnostics
+        self.reuseMetrics = reuseMetrics
+        toolingIndex = ToolingSemanticIndex(
             symbols: symbols.map {
                 ToolingSymbol(
                     id: .init($0.id), name: $0.name,
