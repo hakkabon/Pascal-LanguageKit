@@ -24,7 +24,9 @@ programs and a corrected declaration-order example.
 
 ## Single-source pipeline
 
-`Sources/PascalLanguage/Resources/Pascal.grammar` is compiled by `GrammarParser`.
+`Sources/PascalLanguage/Resources/Pascal.grammar` is compiled through
+`Grammar.compile(source:)`, sharing notation parsing, diagnostics and EBNF lowering
+with PL/0. Pascal retains its own token-usage checks and artifact projection.
 Its ordered `LexicalSpecification` is executed by `GrammarDrivenLexer`, and the
 lowered productions are consumed by the ecosystem Earley parser. The kit does
 not contain another grammar reader, scanner, regular-expression table, or

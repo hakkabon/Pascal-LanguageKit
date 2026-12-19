@@ -98,32 +98,30 @@ public struct PascalLanguageKit: Sendable, Equatable {
         revision: UInt64 = 1,
         artifactID: String = artifactID
     ) throws -> PascalLanguageKit {
-        let parser = GrammarParser(grammar: source)
-        let syntax = parser.parse()
-        guard parser.diagnostics.isEmpty else {
+        // Grammar owns notation parsing and lowering; token usage remains kit policy.
+        let grammar: Grammar
+        do {
+            grammar = try Grammar.compile(source: source)
+        } catch let error as GrammarSourceCompilationError {
             throw PascalLanguageKitError.malformedGrammar(
-                parser.diagnostics.map(\.description))
+                error.diagnostics.map(\.description))
         }
-
-        let converted = StandardNotation().rewriteToStandardNotation(syntax: syntax)
-        let specification = parser.lexicalSpecification
-        let start = converted.start
-        let goals = Set(converted.0.map { $0.goal.name })
+        let specification = grammar.lexicalSpecification
+        let start = grammar.start.name
+        let goals = Set(grammar.productions.map { $0.goal.name })
         guard !start.isEmpty, goals.contains(start) else {
             throw PascalLanguageKitError.duplicateOrMissingStart(start)
         }
 
         let significantNames = Set(specification.significantRules.map(\.name))
         var referencedNames = Set<String>()
-        let productions = try converted.0.enumerated().map { ordinal, production in
+        let productions = try grammar.productions.enumerated().map { ordinal, production in
             let rhs = try production.rule.map { symbol -> PascalGrammarSymbolDefinition in
                 switch symbol {
                 case .nonTerminal(let value):
                     return .nonterminal(value.name)
                 case .terminal(let terminal):
-                    guard let name = converted.lexical.first(where: {
-                        significantNames.contains($0.key) && $0.value == terminal
-                    })?.key else {
+                    guard let name = grammar.significantTokenName(for: terminal) else {
                         throw PascalLanguageKitError.unknownTerminal(
                             production: production.goal.name,
                             terminal: terminal.description)
@@ -161,7 +159,7 @@ public struct PascalLanguageKit: Sendable, Equatable {
             startSymbol: start,
             tokenDefinitions: definitions,
             productions: productions,
-            generatedNonterminals: Set(converted.1.map(\.name)),
+            generatedNonterminals: Set(grammar.generatedNonTerminals.map(\.name)),
             lexicalSpecification: specification))
     }
 
