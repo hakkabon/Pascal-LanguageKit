@@ -255,3 +255,8 @@ Pascal 0.10.7 with Parser 0.12.3, through normal public package dependencies.
 
 Semantic models retain their shared navigation index; see
 [semantic query ownership](Docs/SemanticQueries.md).
+
+Lexical reuse evidence is projected by Lexer's
+`RestartAndConvergeMetrics.incrementalEvidence`. Prefix/suffix counts, generated
+tokens and full/incremental strategy labels therefore have one shared owner.
+The kit retains its existing public evidence accessors.

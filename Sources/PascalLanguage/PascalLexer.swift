@@ -78,14 +78,7 @@ public struct PascalIncrementalLexResult: Sendable, Equatable {
     public let metrics: RestartAndConvergeMetrics
 
     public var evidence: IncrementalExecutionEvidence {
-        .init(
-            strategy: metrics.incremental ? .incremental : .full,
-            measurements: [.init(
-                dimension: .tokens,
-                reused: metrics.reusedPrefixTokenCount + metrics.reusedSuffixTokenCount,
-                rebuilt: metrics.generatedTokenCount,
-                strategy: metrics.incremental
-                    ? "restart-and-converge" : "full-tokenization")])
+        metrics.incrementalEvidence
     }
 }
 
