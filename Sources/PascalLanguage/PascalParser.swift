@@ -272,24 +272,29 @@ public actor PascalLanguageSession {
 struct PascalTokenStream: TokenStream {
     let source: String
     let tokens: [PascalToken]
+    private let stream: TypedTokenStream<PascalToken>
 
     init(source: String, tokens: [PascalToken]) throws {
         self.source = source
         self.tokens = tokens.filter { !$0.isEndOfInput }
-        guard self.tokens.allSatisfy({ $0.kind != .invalid }),
-              source.utf16.count >= (self.tokens.last?.range.upperBound ?? 0) else {
+        // Pascal rejects lexical failures before invoking the parser, as before.
+        guard self.tokens.allSatisfy({ $0.kind != .invalid }) else {
+            throw PascalParserAdapterError.invalidTokenStream
+        }
+        do {
+            stream = try TypedTokenStream(source: source, tokens: self.tokens,
+                range: { $0.range.lowerBound..<$0.range.upperBound },
+                terminal: { Terminal(string: $0.kind.rawValue) })
+        } catch {
             throw PascalParserAdapterError.invalidTokenStream
         }
     }
 
-    var count: Int { tokens.count }
+    var count: Int { stream.count }
 
     func terminal(at position: Int) throws
         -> (terminal: Terminal, range: Range<String.Index>) {
-        let token = tokens[position]
-        let lower = String.Index(utf16Offset: token.range.lowerBound, in: source)
-        let upper = String.Index(utf16Offset: token.range.upperBound, in: source)
-        return (Terminal(string: token.kind.rawValue), lower..<upper)
+        try stream.terminal(at: position)
     }
 }
 
