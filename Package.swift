@@ -32,6 +32,7 @@ let package = Package(
                 .product(name: "Earley-Parser", package: "Earley-Parser"),
                 .product(name: "IncrementalParsing", package: "Incremental-Parsing"),
                 .product(name: "LanguageTooling", package: "Language-Tooling"),
+                .product(name: "LanguageExperimentProtocol", package: "Language-Tooling"),
             ],
             resources: [.process("Resources")],
         ),

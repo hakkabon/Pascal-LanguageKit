@@ -1,6 +1,7 @@
 import Foundation
 import Grammar
 import IncrementalParsing
+import LanguageExperimentProtocol
 
 public enum PascalLanguageKitError: Error, Sendable, Equatable, CustomStringConvertible {
     case resourceMissing
@@ -129,7 +130,7 @@ public struct PascalLanguageKit: Sendable, Equatable {
             artifactID: artifactID,
             revision: revision,
             source: source,
-            fingerprint: stableFingerprint(source),
+            fingerprint: StableFingerprint.fnv1a64(source),
             startSymbol: start,
             tokenDefinitions: definitions,
             tokenGrammar: tokenGrammar,
@@ -156,13 +157,4 @@ private func role(for rule: LexicalRuleDefinition) -> PascalTokenRole {
     case .regularExpression: return .token
     case .lineComment, .blockComment: return .trivia
     }
-}
-
-private func stableFingerprint(_ source: String) -> String {
-    var value: UInt64 = 14_695_981_039_346_656_037
-    for byte in source.utf8 {
-        value ^= UInt64(byte)
-        value &*= 1_099_511_628_211
-    }
-    return String(format: "%016llx", value)
 }
