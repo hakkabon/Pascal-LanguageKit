@@ -303,21 +303,7 @@ private enum PascalParserAdapterError: Error {
 }
 
 private func ecosystemGrammar(_ artifact: PascalGrammarArtifact) -> Grammar {
-    Grammar(
-        productions: artifact.productions.map { production in
-            Production(
-                goal: NonTerminal(name: production.lhs),
-                rule: production.rhs.map { symbol in
-                    switch symbol {
-                    case .terminal(let name):
-                        .terminal(Terminal(string: name))
-                    case .nonterminal(let name):
-                        .nonTerminal(NonTerminal(name: name))
-                    }
-                })
-        },
-        start: NonTerminal(name: artifact.startSymbol),
-        lexicalTokens: [:])
+    artifact.tokenGrammar.runtimeGrammar()
 }
 
 /// Recovery preference is Pascal policy; terminal identities come from the

@@ -42,16 +42,9 @@ public struct PascalTokenDefinition: Codable, Hashable, Sendable, Identifiable {
     public var id: String { name }
 }
 
-public enum PascalGrammarSymbolDefinition: Codable, Hashable, Sendable {
-    case terminal(String)
-    case nonterminal(String)
-}
-
-public struct PascalProductionDefinition: Codable, Hashable, Sendable, Identifiable {
-    public let id: String
-    public let lhs: String
-    public let rhs: [PascalGrammarSymbolDefinition]
-}
+/// Compatibility names for Grammar's token-name interchange values.
+public typealias PascalGrammarSymbolDefinition = TokenNameSymbol
+public typealias PascalProductionDefinition = TokenNameProduction
 
 public struct PascalGrammarArtifact: Sendable, Equatable {
     public let artifactID: String
@@ -60,7 +53,8 @@ public struct PascalGrammarArtifact: Sendable, Equatable {
     public let fingerprint: String
     public let startSymbol: String
     public let tokenDefinitions: [PascalTokenDefinition]
-    public let productions: [PascalProductionDefinition]
+    let tokenGrammar: TokenNameGrammar
+    public var productions: [PascalProductionDefinition] { tokenGrammar.productions }
     public let generatedNonterminals: Set<String>
     public let lexicalSpecification: LexicalSpecification
 
@@ -114,33 +108,13 @@ public struct PascalLanguageKit: Sendable, Equatable {
         }
 
         let significantNames = Set(specification.significantRules.map(\.name))
-        var referencedNames = Set<String>()
-        let productions = try grammar.productions.enumerated().map { ordinal, production in
-            let rhs = try production.rule.map { symbol -> PascalGrammarSymbolDefinition in
-                switch symbol {
-                case .nonTerminal(let value):
-                    return .nonterminal(value.name)
-                case .terminal(let terminal):
-                    guard let name = grammar.significantTokenName(for: terminal) else {
-                        throw PascalLanguageKitError.unknownTerminal(
-                            production: production.goal.name,
-                            terminal: terminal.description)
-                    }
-                    referencedNames.insert(name)
-                    return .terminal(name)
-                case .metaSymbol(let value):
-                    throw PascalLanguageKitError.unknownTerminal(
-                        production: production.goal.name,
-                        terminal: value.rawValue)
-                }
-            }
-            return PascalProductionDefinition(
-                id: "p\(ordinal):\(production.goal.name)",
-                lhs: production.goal.name,
-                rhs: rhs)
+        let tokenGrammar: TokenNameGrammar
+        do { tokenGrammar = try grammar.tokenNameGrammar() }
+        catch let error as TokenNameProjectionError {
+            throw PascalLanguageKitError.unknownTerminal(production: error.production, terminal: error.symbol)
         }
 
-        let unused = significantNames.subtracting(referencedNames).sorted()
+        let unused = significantNames.subtracting(tokenGrammar.referencedTokenNames).sorted()
         guard unused.isEmpty else {
             throw PascalLanguageKitError.unusedSignificantTokens(unused)
         }
@@ -158,7 +132,7 @@ public struct PascalLanguageKit: Sendable, Equatable {
             fingerprint: stableFingerprint(source),
             startSymbol: start,
             tokenDefinitions: definitions,
-            productions: productions,
+            tokenGrammar: tokenGrammar,
             generatedNonterminals: Set(grammar.generatedNonTerminals.map(\.name)),
             lexicalSpecification: specification))
     }

@@ -14,7 +14,7 @@ let package = Package(
         .library(name: "PascalFrontendConformance", targets: ["PascalFrontendConformance"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/hakkabon/Grammar.git", .upToNextMinor(from: "0.9.2")),
+        .package(url: "https://github.com/hakkabon/Grammar.git", .upToNextMinor(from: "0.9.3")),
         .package(url: "https://github.com/hakkabon/Lexer.git", .upToNextMinor(from: "0.12.6")),
         .package(url: "https://github.com/hakkabon/Parser.git", .upToNextMinor(from: "0.12.3")),
         .package(url: "https://github.com/hakkabon/Earley-Parser.git", .upToNextMinor(from: "0.10.9")),

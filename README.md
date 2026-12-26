@@ -26,7 +26,11 @@ programs and a corrected declaration-order example.
 
 `Sources/PascalLanguage/Resources/Pascal.grammar` is compiled through
 `Grammar.compile(source:)`, sharing notation parsing, diagnostics and EBNF lowering
-with PL/0. Pascal retains its own token-usage checks and artifact projection.
+with PL/0. Grammar's `tokenNameGrammar()` owns token-name production projection
+and runtime conversion; Pascal retains its own token-usage checks and artifact
+identity. The existing `PascalProductionDefinition` and
+`PascalGrammarSymbolDefinition` names alias the shared values, preserving their
+Codable shape. One immutable configuration supplies both public views and parsers.
 Its ordered `LexicalSpecification` is executed by `GrammarDrivenLexer`, and the
 lowered productions are consumed by the ecosystem Earley parser. The kit does
 not contain another grammar reader, scanner, regular-expression table, or
@@ -265,3 +269,7 @@ Typed parser input delegates to Lexer's `TypedTokenStream`. The kit retains
 its EOF and invalid-token policies and terminal naming; Lexer validates UTF-16
 spans and projects parser source ranges. No language-specific parser recognizes
 source text inside this adapter.
+
+Token-name consolidation requires Grammar **0.9.3**. Until publication, candidate
+validation uses an ignored SwiftPM edit of Grammar; public manifests keep GitHub
+dependencies. ModEdit is unchanged.
