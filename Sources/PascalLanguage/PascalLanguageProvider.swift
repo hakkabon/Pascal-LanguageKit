@@ -29,7 +29,6 @@ public struct PascalProvider: LanguageToolingProvider {
 public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectionSession {
     private let languageKit: PascalLanguageKit
     private let session: PascalLanguageSession
-    private var currentText: String?
     private var currentAnalysis: PascalAnalysis?
     private var currentInspection: ParseSyntaxInspection?
     private let documentURI: String
@@ -46,14 +45,13 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         change: SourceChange?
     ) async throws -> LanguageProviderAnalysis {
         let analysis = try await session.analyze(snapshot, change: change)
-        currentText = snapshot.text
         currentAnalysis = analysis
         currentInspection = nil
-        let recovery = PascalRecoveryProjection(analysis.parsing, source: snapshot.text,
+        let recovery = PascalRecoveryProjection(analysis.parsing, source: analysis.sourceSnapshot.text,
                                                 languageKit: languageKit)
         return LanguageProviderAnalysis(
             languageID: "pascal",
-            revision: snapshot.revision,
+            revision: analysis.revision,
             artifact: languageKit.artifact.incrementalIdentity,
             tokens: providerTokens(
                 analysis.lexing.lexed.elements,
@@ -72,7 +70,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     /// Inspect the same analysis used by diagnostics and bindings. Projection
     /// is lazy and cached per revision; there is no inspector-specific parse.
     public func inspectSyntax() throws -> ParseSyntaxInspection? {
-        guard let analysis = currentAnalysis, let source = currentText else {
+        guard let analysis = currentAnalysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
         if let currentInspection { return currentInspection }
@@ -81,7 +79,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         let tokens = analysis.lexing.lexed.tokens.filter { !$0.isEndOfInput }
         let map = try parse.semanticSourceMap ?? ParseRecoverySourceMap(
             originalTokenRanges: tokens.map(\.range),
-            endOfInputOffset: source.utf16.count)
+            endOfInputOffset: analysis.sourceSnapshot.utf16Count)
         let view = ParseSyntaxInspection(forest: forest, sourceMap: map, revision: analysis.revision,
             coverage: parse.accepted ? .complete : parse.recovered ? .recovered : .partial,
             transparentNonterminals: languageKit.artifact.generatedNonterminals,
@@ -93,11 +91,13 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     public func completions(
         at position: ToolingPosition
     ) async throws -> [ToolingCompletionItem] {
-        guard let currentText else { throw LanguageToolingError.documentNotAnalyzed }
-        guard SourceLineMap(currentText).offset(of: position) != nil else {
+        guard let analysis = currentAnalysis else {
+            throw LanguageToolingError.documentNotAnalyzed
+        }
+        let source = analysis.sourceSnapshot.text
+        guard let offset = SourceLineMap(source).offset(of: position) else {
             throw LanguageToolingError.invalidPosition(position)
         }
-        let (_, analysis, offset) = try toolingContext(at: position)
         // This is only caret context detection. Native grammar extents resolve
         // the receiver; an unknown receiver must never fall back to globals.
         var before = analysis.lexing.lexed.tokens.filter { !$0.isEndOfInput && $0.range.location < offset }
@@ -119,7 +119,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         if let dot = before.last, dot.kind.rawValue == "PERIOD",
            before.dropLast().last?.kind.rawValue != "END" {
             guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location <= dot.range.location }) else { return [] }
-            return try await session.memberCompletions(source: currentText,
+            return try await session.memberCompletions(source: source,
                 tokens: analysis.lexing.lexed.tokens, dot: dot.range.location,
                 fragments: analysis.parsing.continuationFragments).map {
                     ToolingCompletionItem(label: $0.name, kind: .field,
@@ -130,7 +130,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         // still owns scope and visibility. Do not maintain a Pascal keyword
         // table or infer syntax from neighboring token names in this adapter.
         guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location < offset }) else { return [] }
-        let expected = try await session.expectedTerminals(source: currentText, tokens: before,
+        let expected = try await session.expectedTerminals(source: source, tokens: before,
             fragments: analysis.parsing.continuationFragments)
         let keywords = languageKit.artifact.tokenDefinitions
             .filter { $0.role == .keyword && expected.contains($0.name) }
@@ -174,24 +174,24 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     }
 
     private func documentQueries() throws -> DocumentSemanticQueries {
-        guard let analysis = currentAnalysis, let source = currentText else {
+        guard let analysis = currentAnalysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
         return DocumentSemanticQueries(index: analysis.semantics.toolingIndex,
-                                       source: source, uri: documentURI)
+                                       source: analysis.sourceSnapshot.text, uri: documentURI)
     }
 
     public func semanticTokens() async throws -> ToolingSemanticTokensResult {
-        guard let currentText, let currentAnalysis else {
+        guard let analysis = currentAnalysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
         // Use one classification path for both consumer APIs. The shared encoder handles
         // multiline comments/strings, CRLF and UTF-16 widths; Pascal supplies
         // the same semantic overrides used by editor highlighting.
         return SemanticTokenEncoder.encode(
-            providerTokens(currentAnalysis.lexing.lexed.elements, semantics: currentAnalysis.semantics),
-            source: currentText,
-            resultID: "pascal:\(currentAnalysis.revision.rawValue)")
+            providerTokens(analysis.lexing.lexed.elements, semantics: analysis.semantics),
+            source: analysis.sourceSnapshot.text,
+            resultID: "pascal:\(analysis.revision.rawValue)")
     }
 
     private func providerTokens(
@@ -235,17 +235,6 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
                 range: element.range,
                 classification: classification)
         }
-    }
-
-    private func toolingContext(at position: ToolingPosition) throws
-        -> (String, PascalAnalysis, Int) {
-        guard let text = currentText, let analysis = currentAnalysis else {
-            throw LanguageToolingError.documentNotAnalyzed
-        }
-        guard let offset = SourceLineMap(text).offset(of: position) else {
-            throw LanguageToolingError.invalidPosition(position)
-        }
-        return (text, analysis, offset)
     }
 
     private func completionKind(_ kind: ToolingSymbolKind)

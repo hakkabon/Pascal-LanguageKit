@@ -35,6 +35,7 @@ struct PascalCorrectnessCampaignTests {
         let session = PascalLanguageSession()
         let initial = SourceSnapshot(text: text, revision: .init(1))
         let before = try await session.analyze(initial)
+        #expect(before.sourceSnapshot == initial)
         #expect(before.parsing.accepted)
         let range = (text as NSString).range(of: example.needle, options: .backwards)
         try #require(range.location != NSNotFound, "Missing campaign anchor: \(example.name)")
@@ -48,6 +49,7 @@ struct PascalCorrectnessCampaignTests {
         let fresh = try await PascalLanguageSession().analyze(change.after)
         let freshTime = start.duration(to: clock.now)
         equivalent(edited, fresh)
+        #expect(edited.sourceSnapshot == change.after)
         #expect(!edited.parsing.accepted)
         let recovered = edited.parsing.recovered
         #expect(recovered)
@@ -98,6 +100,14 @@ struct PascalCorrectnessCampaignTests {
             let completions = try await provider.completions(at: position)
             #expect(completions == (try await fresh.completions(at: position)))
             #expect(try await provider.definition(at: position) == fresh.definition(at: position))
+            #expect(try await provider.hover(at: position) == fresh.hover(at: position))
+            #expect(try await provider.semanticTokens() == fresh.semanticTokens())
+            let inspection = try await provider.inspectSyntax()
+            let freshInspection = try await fresh.inspectSyntax()
+            #expect(inspection?.revision == freshInspection?.revision)
+            #expect(inspection?.coverage == freshInspection?.coverage)
+            #expect(inspection?.rows.map(\.range) == freshInspection?.rows.map(\.range))
+            if let inspection { #expect(inspection.revision == snapshot.revision) }
             if step != 1 { #expect(completions.contains { $0.label == "ID" }) }
         }
         #expect(snapshot.text == source)

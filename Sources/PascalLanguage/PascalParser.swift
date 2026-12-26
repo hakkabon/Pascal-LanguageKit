@@ -207,7 +207,9 @@ public final class PascalParser: @unchecked Sendable {
 }
 
 public struct PascalAnalysis: Sendable, Equatable {
-    public let revision: SourceRevision
+    /// The exact source used to produce the ranges in this analysis.
+    public let sourceSnapshot: SourceSnapshot
+    public var revision: SourceRevision { sourceSnapshot.revision }
     public let lexing: PascalIncrementalLexResult
     public let parsing: PascalParseResult
     public let semantics: PascalSemanticModel
@@ -255,7 +257,7 @@ public actor PascalLanguageSession {
             reusingPrevious: incrementalRequest && lexing.metrics.incremental)
         previousRevision = snapshot.revision
         return PascalAnalysis(
-            revision: snapshot.revision,
+            sourceSnapshot: snapshot,
             lexing: lexing,
             parsing: parsing,
             semantics: semantics)
