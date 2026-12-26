@@ -113,6 +113,38 @@ struct PascalCorrectnessCampaignTests {
         #expect(snapshot.text == source)
     }
 
+    @Test func sameRevisionWithDifferentBaseTextFallsBackThenReuseResumes() async throws {
+        let initial = SourceSnapshot(text: "program Demo; var x: integer; begin x := 1 end.",
+                                     revision: .init(1))
+        let other = SourceSnapshot(text: "program Demo; var y: integer; begin y := 1 end.",
+                                   revision: initial.revision)
+        let session = PascalLanguageSession()
+        _ = try await session.analyze(initial)
+
+        func replaceNumber(in snapshot: SourceSnapshot, from: String, to: String) throws -> SourceChange {
+            let range = (snapshot.text as NSString).range(of: from)
+            try #require(range.location != NSNotFound)
+            return try SourceEdit(baseRevision: snapshot.revision,
+                range: .init(location: range.location, length: range.length),
+                replacement: to).applying(to: snapshot)
+        }
+
+        let mismatched = try replaceNumber(in: other, from: "1", to: "2")
+        let result = try await session.analyze(mismatched.after, change: mismatched)
+        let fresh = try await PascalLanguageSession().analyze(mismatched.after)
+        #expect(result.parsing.accepted)
+        #expect(!result.lexing.metrics.incremental)
+        #expect(!result.semantics.reuseMetrics.incremental)
+        equivalent(result, fresh)
+
+        let valid = try replaceNumber(in: mismatched.after, from: "2", to: "3")
+        let reused = try await session.analyze(valid.after, change: valid)
+        #expect(reused.lexing.metrics.incremental)
+        #expect(reused.parsing.metrics.evidence.measurements.first { $0.dimension == .chartColumns }?.reused ?? 0 > 0)
+        #expect(reused.semantics.reuseMetrics.reusedReferenceCount > 0)
+        equivalent(reused, try await PascalLanguageSession().analyze(valid.after))
+    }
+
     private func equivalent(_ edited: PascalAnalysis, _ fresh: PascalAnalysis) {
         #expect(edited.lexing.lexed.tokens.map(\.kind) == fresh.lexing.lexed.tokens.map(\.kind))
         #expect(edited.lexing.lexed.tokens.map(\.range) == fresh.lexing.lexed.tokens.map(\.range))

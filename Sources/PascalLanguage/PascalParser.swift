@@ -218,7 +218,7 @@ public struct PascalAnalysis: Sendable, Equatable {
 public actor PascalLanguageSession {
     private let parser: PascalParser
     private var tokenizer: PascalIncrementalTokenizer
-    private var previousRevision: SourceRevision?
+    private var previousSnapshot: SourceSnapshot?
     private var semanticAnalyzer = PascalIncrementalSemanticAnalyzer()
 
     public init(languageKit: PascalLanguageKit = .bundled) {
@@ -243,8 +243,17 @@ public actor PascalLanguageSession {
         if let change, change.after != snapshot {
             throw LanguageProviderError.inconsistentChange
         }
-        let incrementalRequest = change != nil && previousRevision == change?.before.revision
-        let lexing = tokenizer.tokenize(snapshot, change: change)
+        let validatedChange: SourceChange?
+        if let change, let previousSnapshot,
+           change.before.revision == previousSnapshot.revision,
+           // Edit offsets require identical bytes, even for canonically equal strings.
+           change.before.text.utf8.elementsEqual(previousSnapshot.text.utf8) {
+            validatedChange = change
+        } else {
+            validatedChange = nil
+        }
+        let incrementalRequest = validatedChange != nil
+        let lexing = tokenizer.tokenize(snapshot, change: validatedChange)
         let parsing = parser.parse(
             source: snapshot.text,
             lexed: lexing.lexed,
@@ -255,7 +264,7 @@ public actor PascalLanguageSession {
             declarationForest: parsing.declarationForest,
             continuedRecords: !parsing.continuationFragments.isEmpty,
             reusingPrevious: incrementalRequest && lexing.metrics.incremental)
-        previousRevision = snapshot.revision
+        previousSnapshot = snapshot
         return PascalAnalysis(
             sourceSnapshot: snapshot,
             lexing: lexing,
@@ -267,7 +276,7 @@ public actor PascalLanguageSession {
         tokenizer.reset()
         parser.reset()
         semanticAnalyzer.reset()
-        previousRevision = nil
+        previousSnapshot = nil
     }
 }
 
