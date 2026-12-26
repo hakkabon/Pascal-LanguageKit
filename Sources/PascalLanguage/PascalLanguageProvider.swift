@@ -161,36 +161,24 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         }
     }
 
-    public func definition(at position: ToolingPosition) async throws
-        -> ToolingLocation? {
-        let (text, analysis, offset) = try toolingContext(at: position)
-        guard let symbol = analysis.semantics.toolingIndex.symbol(at: offset) else {
-            return nil
-        }
-        return .init(
-            uri: documentURI,
-            range: SourceLineMap(text).toolingRange(symbol.declarationRange))
+    public func definition(at position: ToolingPosition) async throws -> ToolingLocation? {
+        try documentQueries().definition(at: position)
     }
 
     public func hover(at position: ToolingPosition) async throws -> ToolingHover? {
-        let (text, analysis, offset) = try toolingContext(at: position)
-        guard let symbol = analysis.semantics.toolingIndex.symbol(at: offset) else {
-            return nil
-        }
-        return .init(
-            contents: symbol.detail ?? "\(symbol.kind.rawValue) \(symbol.name)",
-            range: SourceLineMap(text).toolingRange(symbol.declarationRange))
+        try documentQueries().hover(at: position, preferReferenceRange: false)
     }
 
-    public func references(at position: ToolingPosition) async throws
-        -> [ToolingLocation] {
-        let (text, analysis, offset) = try toolingContext(at: position)
-        let index = analysis.semantics.toolingIndex
-        guard let symbol = index.symbol(at: offset) else { return [] }
-        let map = SourceLineMap(text)
-        return index.references(to: symbol.id).map {
-            .init(uri: documentURI, range: map.toolingRange($0))
+    public func references(at position: ToolingPosition) async throws -> [ToolingLocation] {
+        try documentQueries().references(at: position)
+    }
+
+    private func documentQueries() throws -> DocumentSemanticQueries {
+        guard let analysis = currentAnalysis, let source = currentText else {
+            throw LanguageToolingError.documentNotAnalyzed
         }
+        return DocumentSemanticQueries(index: analysis.semantics.toolingIndex,
+                                       source: source, uri: documentURI)
     }
 
     public func semanticTokens() async throws -> ToolingSemanticTokensResult {
