@@ -1,4 +1,5 @@
 import Foundation
+import LanguageTooling
 import Earley_Parser
 import Parser
 import Grammar
@@ -50,11 +51,9 @@ struct PascalRecoveryProjection {
                 case .literal(let value), .caseInsensitiveLiteral(let value): spelling = value
                 default: return nil // A regex category cannot invent a safe source spelling.
                 }
-                var text = spelling
-                if spelling.first.map(Self.isWord) == true,
-                   source[..<bounds.lowerBound].last.map(Self.isWord) == true { text = " " + text }
-                if spelling.last.map(Self.isWord) == true,
-                   source[bounds.upperBound...].first.map(Self.isWord) == true { text += " " }
+                let text = RecoveryEditSpacing.padded(spelling,
+                    left: source[..<bounds.lowerBound].last,
+                    right: source[bounds.upperBound...].first)
                 // A zero-width replacement is a concrete insertion in the
                 // existing provider contract. It carries spacing too, so every
                 // host can apply the same fix without guessing Pascal syntax.
@@ -67,9 +66,6 @@ struct PascalRecoveryProjection {
         }
     }
 
-    private static func isWord(_ character: Character) -> Bool {
-        character.isLetter || character.isNumber || character == "_"
-    }
 }
 
 private extension PascalRecoveryEdit {
