@@ -51,14 +51,11 @@ public struct PascalSemanticReuseMetrics: Sendable, Equatable {
     public let rebuiltReferenceCount: Int
 
     public var evidence: IncrementalExecutionEvidence {
-        .init(
-            strategy: incremental ? .incremental : .full,
-            measurements: [.init(
-                dimension: .semanticNodes,
-                reused: reusedSymbolCount + reusedReferenceCount,
-                rebuilt: rebuiltSymbolCount + rebuiltReferenceCount,
-                strategy: incremental
-                    ? "stable-pascal-binding-index" : "full-pascal-binding-index")])
+        SemanticReuseEvidence.project(
+            incremental: incremental,
+            reusedSymbols: reusedSymbolCount, rebuiltSymbols: rebuiltSymbolCount,
+            reusedReferences: reusedReferenceCount, rebuiltReferences: rebuiltReferenceCount,
+            strategy: incremental ? "stable-pascal-binding-index" : "full-pascal-binding-index")
     }
 }
 
