@@ -135,13 +135,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         let keywords = languageKit.artifact.tokenDefinitions
             .filter { $0.role == .keyword && expected.contains($0.name) }
             .map {
-                let spelling: String
-                switch $0.matcher {
-                case .literal(let value), .caseInsensitiveLiteral(let value):
-                    spelling = value
-                default:
-                    spelling = $0.name.lowercased()
-                }
+                let spelling = $0.matcher.authoredSpelling ?? $0.name.lowercased()
                 return ToolingCompletionItem(
                     label: spelling,
                     kind: .keyword,

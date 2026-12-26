@@ -18,10 +18,7 @@ struct PascalRecoveryProjection {
                 message: diagnostic.message, range: diagnostic.range,
                 expected: diagnostic.expected.map { kind in
                     guard let definition = languageKit.artifact.definition(named: kind.rawValue) else { return kind.rawValue }
-                    switch definition.matcher {
-                    case .literal(let text), .caseInsensitiveLiteral(let text): return text
-                    default: return kind.rawValue.lowercased()
-                    }
+                    return definition.matcher.authoredSpelling ?? kind.rawValue.lowercased()
                 })
         }
         diagnostics = issues
@@ -45,12 +42,8 @@ struct PascalRecoveryProjection {
             let action: LanguageProviderRecoveryAction
             switch repair {
             case .insert(let terminal, _):
-                guard let definition = languageKit.artifact.definition(named: terminal) else { return nil }
-                let spelling: String
-                switch definition.matcher {
-                case .literal(let value), .caseInsensitiveLiteral(let value): spelling = value
-                default: return nil // A regex category cannot invent a safe source spelling.
-                }
+                guard let spelling = languageKit.artifact.definition(named: terminal)?
+                    .matcher.authoredSpelling else { return nil }
                 let text = RecoveryEditSpacing.padded(spelling,
                     left: source[..<bounds.lowerBound].last,
                     right: source[bounds.upperBound...].first)
