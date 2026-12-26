@@ -240,14 +240,12 @@ public actor PascalLanguageSession {
         _ snapshot: SourceSnapshot,
         change: SourceChange? = nil
     ) throws -> PascalAnalysis {
-        if let change, change.after != snapshot {
+        if let change, !change.after.isByteExactMatch(to: snapshot) {
             throw LanguageProviderError.inconsistentChange
         }
         let validatedChange: SourceChange?
         if let change, let previousSnapshot,
-           change.before.revision == previousSnapshot.revision,
-           // Edit offsets require identical bytes, even for canonically equal strings.
-           change.before.text.utf8.elementsEqual(previousSnapshot.text.utf8) {
+           change.before.isByteExactMatch(to: previousSnapshot) {
             validatedChange = change
         } else {
             validatedChange = nil

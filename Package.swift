@@ -18,7 +18,7 @@ let package = Package(
         .package(url: "https://github.com/hakkabon/Lexer.git", .upToNextMinor(from: "0.12.6")),
         .package(url: "https://github.com/hakkabon/Parser.git", .upToNextMinor(from: "0.12.3")),
         .package(url: "https://github.com/hakkabon/Earley-Parser.git", .upToNextMinor(from: "0.10.9")),
-        .package(url: "https://github.com/hakkabon/Incremental-Parsing.git", .upToNextMinor(from: "0.33.0")),
+        .package(url: "https://github.com/hakkabon/Incremental-Parsing.git", .upToNextMinor(from: "0.33.1")),
         .package(url: "https://github.com/hakkabon/Language-Tooling.git", .upToNextMinor(from: "0.10.11")),
     ],
 

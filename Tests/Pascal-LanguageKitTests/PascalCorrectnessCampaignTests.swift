@@ -114,9 +114,9 @@ struct PascalCorrectnessCampaignTests {
     }
 
     @Test func sameRevisionWithDifferentBaseTextFallsBackThenReuseResumes() async throws {
-        let initial = SourceSnapshot(text: "program Demo; var x: integer; begin x := 1 end.",
+        let initial = SourceSnapshot(text: "{\u{e9}} program Demo; var x: integer; begin x := 1 end.",
                                      revision: .init(1))
-        let other = SourceSnapshot(text: "program Demo; var y: integer; begin y := 1 end.",
+        let other = SourceSnapshot(text: "{e\u{301}} program Demo; var x: integer; begin x := 1 end.",
                                    revision: initial.revision)
         let session = PascalLanguageSession()
         _ = try await session.analyze(initial)
@@ -129,6 +129,7 @@ struct PascalCorrectnessCampaignTests {
                 replacement: to).applying(to: snapshot)
         }
 
+        #expect(initial == other)
         let mismatched = try replaceNumber(in: other, from: "1", to: "2")
         let result = try await session.analyze(mismatched.after, change: mismatched)
         let fresh = try await PascalLanguageSession().analyze(mismatched.after)
