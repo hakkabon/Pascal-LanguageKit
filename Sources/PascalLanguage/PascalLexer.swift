@@ -114,52 +114,36 @@ public struct PascalIncrementalTokenizer: Sendable {
 
 private struct PascalLexicalProjection: GrammarLexicalProjection {
     func token(_ token: GrammarLexicalToken) -> PascalToken {
-        project(token)
+        PascalToken(
+            id: token.id,
+            kind: PascalTokenKind(rawValue: token.kind),
+            lexeme: token.lexeme,
+            range: SourceRange(
+                token.range.lowerBound, token.range.upperBound),
+            line: token.position.line,
+            column: token.position.column,
+            isEndOfInput: token.isEndOfInput)
     }
 
-    func element(
-        _ element: GrammarLexicalElement
-    ) -> PascalLexicalElement? {
-        project(element)
+    func element(_ element: GrammarLexicalElement) -> PascalLexicalElement? {
+        let kind: PascalLexicalElementKind
+        switch element.kind {
+        case .token(let name): kind = .token(PascalTokenKind(rawValue: name))
+        case .trivia(let name): kind = .trivia(name)
+        case .invalid: kind = .invalid
+        }
+        return PascalLexicalElement(
+            id: element.id,
+            kind: kind,
+            lexeme: element.lexeme,
+            range: SourceRange(
+                element.range.lowerBound, element.range.upperBound))
     }
 
-    func diagnostic(
-        _ diagnostic: GrammarLexicalDiagnostic
-    ) -> PascalDiagnostic {
-        project(diagnostic)
+    func diagnostic(_ diagnostic: GrammarLexicalDiagnostic) -> PascalDiagnostic {
+        PascalDiagnostic(
+            severity: .error, message: diagnostic.message,
+            range: SourceRange(
+                diagnostic.range.lowerBound, diagnostic.range.upperBound))
     }
-}
-
-private func project(_ token: GrammarLexicalToken) -> PascalToken {
-    PascalToken(
-        id: token.id,
-        kind: PascalTokenKind(rawValue: token.kind),
-        lexeme: token.lexeme,
-        range: SourceRange(
-            token.range.lowerBound, token.range.upperBound),
-        line: token.position.line,
-        column: token.position.column,
-        isEndOfInput: token.isEndOfInput)
-}
-
-private func project(_ element: GrammarLexicalElement) -> PascalLexicalElement {
-    let kind: PascalLexicalElementKind
-    switch element.kind {
-    case .token(let name): kind = .token(PascalTokenKind(rawValue: name))
-    case .trivia(let name): kind = .trivia(name)
-    case .invalid: kind = .invalid
-    }
-    return PascalLexicalElement(
-        id: element.id,
-        kind: kind,
-        lexeme: element.lexeme,
-        range: SourceRange(
-            element.range.lowerBound, element.range.upperBound))
-}
-
-private func project(_ diagnostic: GrammarLexicalDiagnostic) -> PascalDiagnostic {
-    PascalDiagnostic(
-        severity: .error, message: diagnostic.message,
-        range: SourceRange(
-            diagnostic.range.lowerBound, diagnostic.range.upperBound))
 }
