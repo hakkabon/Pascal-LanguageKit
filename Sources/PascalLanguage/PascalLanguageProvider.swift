@@ -136,23 +136,11 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
             .filter { $0.role == .keyword && expected.contains($0.name) }
             .map {
                 let spelling = $0.matcher.authoredSpelling ?? $0.name.lowercased()
-                return ToolingCompletionItem(
-                    label: spelling,
-                    kind: .keyword,
-                    detail: "Pascal keyword",
-                    insertText: spelling)
+                return OrdinaryCompletions.keyword(spelling, detail: "Pascal keyword")
             }
-            .toolingUniquedByID()
-        let symbols = (expected.contains("IDENTIFIER")
-            ? analysis.semantics.toolingIndex.visibleSymbols(at: offset) : []).map {
-            ToolingCompletionItem(
-                label: $0.name, kind: completionKind($0.kind),
-                detail: $0.detail ?? $0.kind.rawValue,
-                insertText: $0.name)
-        }
-        return (keywords + symbols).toolingUniquedByID().sorted {
-            $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending
-        }
+        let symbols = expected.contains("IDENTIFIER")
+            ? analysis.semantics.toolingIndex.visibleSymbols(at: offset) : []
+        return OrdinaryCompletions.finalize(keywords + symbols.map(OrdinaryCompletions.symbol))
     }
 
     public func definition(at position: ToolingPosition) async throws -> ToolingLocation? {
@@ -231,16 +219,4 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         }
     }
 
-    private func completionKind(_ kind: ToolingSymbolKind)
-        -> ToolingCompletionKind {
-        switch kind {
-        case .constant: .constant
-        case .variable, .parameter: .variable
-        case .function: .function
-        case .type: .type
-        case .field: .field
-        case .module: .module
-        default: .variable
-        }
-    }
 }
