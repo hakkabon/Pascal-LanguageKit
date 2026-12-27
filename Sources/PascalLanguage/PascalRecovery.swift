@@ -36,9 +36,7 @@ struct PascalRecoveryProjection {
         edits = zip(result.recoveryEdits, links).compactMap { repair, index in
             let issue = issues[index]
             let range = issue.range
-            guard range.location >= 0, range.upperBound <= source.utf16.count,
-                  let bounds = Range(NSRange(location: range.location, length: range.length), in: source)
-            else { return nil }
+            guard let bounds = range.stringRange(in: source, boundaryPolicy: .foundation) else { return nil }
             let action: LanguageProviderRecoveryAction
             switch repair {
             case .insert(let terminal, _):
