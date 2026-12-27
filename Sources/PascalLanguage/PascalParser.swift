@@ -354,11 +354,9 @@ private func pascalDiagnostic(
     tokens: [PascalToken]
 ) -> PascalDiagnostic {
     let range: SourceRange
-    if let sourceRange = diagnostic.range {
-        let nsRange = NSRange(sourceRange, in: source)
-        range = SourceRange(
-            location: nsRange.location, length: nsRange.length)
-    } else if let index = diagnostic.tokenIndex, index < tokens.count {
+    if let explicitRange = diagnostic.utf16Range {
+        range = explicitRange
+    } else if let index = diagnostic.tokenIndex, tokens.indices.contains(index) {
         range = tokens[index].range
     } else {
         range = SourceRange(location: source.utf16.count, length: 0)
