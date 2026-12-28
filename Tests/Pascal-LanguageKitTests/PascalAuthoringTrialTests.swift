@@ -1,3 +1,4 @@
+import Grammar
 import Foundation
 import IncrementalParsing
 import LanguageTooling
@@ -49,10 +50,16 @@ struct PascalAuthoringTrialTests {
 
     @Test func renamedGrammarTerminalStillParticipatesInRecovery() throws {
         let kit = try PascalLanguageKit.compile(source: PascalLanguageKit.bundled.artifact.source
-            .replacingOccurrences(of: "RIGHT_PAREN", with: "CLOSE_GROUP"))
+            .replacingOccurrences(of: "RIGHT_PAREN", with: "CLOSE_GROUP")
+            .replacingOccurrences(of: #"insensitive("end")"#, with: #"insensitive("EnD")"#))
+        let parser = PascalParser(languageKit: kit)
+        #expect(parser.recoveryInsertionCandidates == [
+            "SEMICOLON", "PERIOD", "END", "THEN", "DO", "OF",
+            "CLOSE_GROUP", "RIGHT_BRACKET", "COMMA", "COLON",
+        ].map { Terminal(string: $0) })
         let source = "program Demo; begin f(1 end."
         let tokens = PascalLexer(languageKit: kit).tokenize(.init(text: source, revision: .init(1)))
-        let result = PascalParser(languageKit: kit).parse(source: source, lexed: tokens)
+        let result = parser.parse(source: source, lexed: tokens)
         #expect(result.recovered)
         #expect(result.recoveryEdits.count == 1)
         #expect(result.recoveryEdits.contains { if case .insert("CLOSE_GROUP", _) = $0 { true } else { false } })

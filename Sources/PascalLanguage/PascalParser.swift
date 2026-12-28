@@ -49,6 +49,7 @@ public final class PascalParser: @unchecked Sendable {
     public let languageKit: PascalLanguageKit
     private let incrementalSession: EarleyIncrementalSession
     private let recoveryParser: Earley_Parser.EarleyParser
+    let recoveryInsertionCandidates: [Terminal]
 
     public init(languageKit: PascalLanguageKit = .bundled) {
         self.languageKit = languageKit
@@ -57,6 +58,7 @@ public final class PascalParser: @unchecked Sendable {
         let grammar = ecosystemGrammar(languageKit.artifact)
         incrementalSession = EarleyIncrementalSession(grammar: grammar)
         recoveryParser = Earley_Parser.EarleyParser(grammar: grammar)
+        recoveryInsertionCandidates = pascalRecoveryCandidates(languageKit.artifact)
     }
 
     func expectedTerminals(source: String, tokens: [PascalToken],
@@ -158,7 +160,7 @@ public final class PascalParser: @unchecked Sendable {
             }
             let recovery = try recoveryParser.parseRecovering(
                 stream: stream,
-                insertionCandidates: pascalRecoveryCandidates(languageKit.artifact),
+                insertionCandidates: recoveryInsertionCandidates,
                 policy: .init(maximumEditCost: 2, maximumExploredStates: 2_000))
             let result = recovery.parseResult
             let snapshot = try result?.sppfGraph?.portableSnapshot()
