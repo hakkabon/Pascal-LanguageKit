@@ -82,6 +82,8 @@ struct PascalCorrectnessCampaignTests {
         var snapshot = SourceSnapshot(text: source, revision: .init(1))
         let provider = PascalProviderSession(documentURI: "file:///DataTypesDemo.pas")
         var change: SourceChange?
+        var previousTokens: [LanguageProviderToken]?
+        var previousEncoded: ToolingSemanticTokensResult?
         for step in 0..<3 {
             if step > 0 {
                 let colon = (snapshot.text as NSString).range(of: step == 1 ? "ID:" : "ID integer").location + 2
@@ -91,9 +93,9 @@ struct PascalCorrectnessCampaignTests {
                     replacement: step == 1 ? "" : ":").applying(to: snapshot)
                 snapshot = try #require(change).after
             }
-            _ = try await provider.analyze(snapshot, change: change)
+            let warmAnalysis = try await provider.analyze(snapshot, change: change)
             let fresh = PascalProviderSession(documentURI: "file:///DataTypesDemo.pas")
-            _ = try await fresh.analyze(snapshot, change: nil)
+            let freshAnalysis = try await fresh.analyze(snapshot, change: nil)
             let use = (snapshot.text as NSString).range(of: "Student.ID").location
             try #require(use != NSNotFound)
             let position = SourceLineMap(snapshot.text).position(of: use + "Student.".utf16.count)
@@ -101,7 +103,15 @@ struct PascalCorrectnessCampaignTests {
             #expect(completions == (try await fresh.completions(at: position)))
             #expect(try await provider.definition(at: position) == fresh.definition(at: position))
             #expect(try await provider.hover(at: position) == fresh.hover(at: position))
-            #expect(try await provider.semanticTokens() == fresh.semanticTokens())
+            let encoded = try await provider.semanticTokens()
+            #expect(warmAnalysis.tokens == freshAnalysis.tokens)
+            #expect(encoded == (try await fresh.semanticTokens()))
+            if let previousTokens, let previousEncoded {
+                #expect(warmAnalysis.tokens != previousTokens)
+                #expect(encoded.data != previousEncoded.data)
+            }
+            previousTokens = warmAnalysis.tokens
+            previousEncoded = encoded
             let inspection = try await provider.inspectSyntax()
             let freshInspection = try await fresh.inspectSyntax()
             #expect(inspection?.revision == freshInspection?.revision)

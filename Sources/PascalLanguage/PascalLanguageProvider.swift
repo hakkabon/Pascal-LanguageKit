@@ -29,7 +29,7 @@ public struct PascalProvider: LanguageToolingProvider {
 public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectionSession {
     private let languageKit: PascalLanguageKit
     private let session: PascalLanguageSession
-    private var currentAnalysis: PascalAnalysis?
+    private var current: (analysis: PascalAnalysis, tokens: [LanguageProviderToken])?
     private var currentInspection: ParseSyntaxInspection?
     private let documentURI: String
 
@@ -45,7 +45,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         change: SourceChange?
     ) async throws -> LanguageProviderAnalysis {
         let analysis = try await session.analyze(snapshot, change: change)
-        currentAnalysis = analysis
+        let tokens = providerTokens(analysis.lexing.lexed.elements, semantics: analysis.semantics)
+        current = (analysis, tokens)
         currentInspection = nil
         let recovery = PascalRecoveryProjection(analysis.parsing, source: analysis.sourceSnapshot.text,
                                                 languageKit: languageKit)
@@ -53,9 +54,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
             languageID: "pascal",
             revision: analysis.revision,
             artifact: languageKit.artifact.incrementalIdentity,
-            tokens: providerTokens(
-                analysis.lexing.lexed.elements,
-                semantics: analysis.semantics),
+            tokens: tokens,
             diagnostics: recovery.diagnostics + analysis.semantics.diagnostics.map {
                 LanguageProviderDiagnostic(severity: .error, message: $0.message, range: $0.range)
             },
@@ -70,7 +69,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     /// Inspect the same analysis used by diagnostics and bindings. Projection
     /// is lazy and cached per revision; there is no inspector-specific parse.
     public func inspectSyntax() throws -> ParseSyntaxInspection? {
-        guard let analysis = currentAnalysis else {
+        guard let analysis = current?.analysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
         if let currentInspection { return currentInspection }
@@ -91,7 +90,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     public func completions(
         at position: ToolingPosition
     ) async throws -> [ToolingCompletionItem] {
-        guard let analysis = currentAnalysis else {
+        guard let analysis = current?.analysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
         let source = analysis.sourceSnapshot.text
@@ -155,7 +154,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     }
 
     private func documentQueries() throws -> DocumentSemanticQueries {
-        guard let analysis = currentAnalysis else {
+        guard let analysis = current?.analysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
         return DocumentSemanticQueries(index: analysis.semantics.toolingIndex,
@@ -163,14 +162,15 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     }
 
     public func semanticTokens() async throws -> ToolingSemanticTokensResult {
-        guard let analysis = currentAnalysis else {
+        guard let current else {
             throw LanguageToolingError.documentNotAnalyzed
         }
+        let analysis = current.analysis
         // Use one classification path for both consumer APIs. The shared encoder handles
         // multiline comments/strings, CRLF and UTF-16 widths; Pascal supplies
         // the same semantic overrides used by editor highlighting.
         return SemanticTokenEncoder.encode(
-            providerTokens(analysis.lexing.lexed.elements, semantics: analysis.semantics),
+            current.tokens,
             source: analysis.sourceSnapshot.text,
             resultID: "pascal:\(analysis.revision.rawValue)")
     }
