@@ -54,6 +54,7 @@ public struct PascalGrammarArtifact: Sendable, Equatable {
     public let fingerprint: String
     public let startSymbol: String
     public let tokenDefinitions: [PascalTokenDefinition]
+    fileprivate let definitionsByName: [String: PascalTokenDefinition]
     let tokenGrammar: TokenNameGrammar
     public var productions: [PascalProductionDefinition] { tokenGrammar.productions }
     public let generatedNonterminals: Set<String>
@@ -64,7 +65,7 @@ public struct PascalGrammarArtifact: Sendable, Equatable {
     }
 
     public func definition(named name: String) -> PascalTokenDefinition? {
-        tokenDefinitions.first { $0.name == name }
+        definitionsByName[name]
     }
 }
 
@@ -133,6 +134,7 @@ public struct PascalLanguageKit: Sendable, Equatable {
             fingerprint: StableFingerprint.fnv1a64(source),
             startSymbol: start,
             tokenDefinitions: definitions,
+            definitionsByName: Dictionary(uniqueKeysWithValues: definitions.map { ($0.name, $0) }),
             tokenGrammar: tokenGrammar,
             generatedNonterminals: Set(grammar.generatedNonTerminals.map(\.name)),
             lexicalSpecification: specification))

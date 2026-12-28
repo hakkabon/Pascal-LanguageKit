@@ -101,9 +101,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         // This is only caret context detection. Native grammar extents resolve
         // the receiver; an unknown receiver must never fall back to globals.
         var before = analysis.lexing.lexed.tokens.filter { !$0.isEndOfInput && $0.range.location < offset }
-        let keywordNames = Set(languageKit.artifact.tokenDefinitions.filter { $0.role == .keyword }.map(\.name))
         if let last = before.last, offset <= last.range.upperBound,
-           last.kind.rawValue == "IDENTIFIER" || keywordNames.contains(last.kind.rawValue) {
+           last.kind.rawValue == "IDENTIFIER" || languageKit.artifact.definition(named: last.kind.rawValue)?.role == .keyword {
             before.removeLast()
         }
         // Comments, strings and lexical failures are not code completion sites.

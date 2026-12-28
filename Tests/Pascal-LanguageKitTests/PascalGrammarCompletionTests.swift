@@ -43,6 +43,27 @@ struct PascalGrammarCompletionTests {
         }
     }
 
+    @Test func customKeywordLookupPreservesDefinitionOrderAndCaretCompletion() async throws {
+        let bundled = PascalLanguageKit.bundled.artifact
+        let kit = try PascalLanguageKit.compile(source: bundled.source
+            .replacingOccurrences(of: "insensitive(\"begin\")", with: "insensitive(\"BeGiN\")")
+            .replacingOccurrences(of: #"\bBEGIN\b"#, with: "START_BLOCK", options: .regularExpression))
+        let definitions = kit.artifact.tokenDefinitions
+        #expect(definitions.map(\.name) == bundled.tokenDefinitions.map {
+            $0.name == "BEGIN" ? "START_BLOCK" : $0.name
+        })
+        for definition in definitions {
+            #expect(kit.artifact.definition(named: definition.name) == definition)
+        }
+        #expect(kit.artifact.definition(named: "BEGIN") == nil)
+        let source = "program Demo; BEGIN"
+        let session = PascalProviderSession(languageKit: kit)
+        _ = try await session.analyze(.init(text: source, revision: .init(1)), change: nil)
+        let items = try await session.completions(at: SourceLineMap(source).position(of: source.utf16.count))
+        #expect(items.contains { $0.label == "BeGiN" && $0.insertText == "BeGiN" })
+        #expect(!items.contains { $0.label == "if" })
+    }
+
     @Test func commentsStringsAndEarlierErrorsDoNotSuggestCode() async throws {
         for (source, needle) in [
             ("program Demo; { comment here } begin end.", "comment "),
