@@ -30,6 +30,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     private let languageKit: PascalLanguageKit
     private let session: PascalLanguageSession
     private let analyzeSnapshot: @Sendable (SourceSnapshot, SourceChange?) async throws -> PascalAnalysis
+    private let beforeCompletionPublication: (@Sendable () async -> Void)?
     private var generation = 0
     private var current: (analysis: PascalAnalysis, tokens: [LanguageProviderToken])?
     private var currentInspection: ParseSyntaxInspection?
@@ -42,9 +43,11 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
     }
 
     init(languageKit: PascalLanguageKit, documentURI: String, session: PascalLanguageSession,
-         analyzeSnapshot: (@Sendable (SourceSnapshot, SourceChange?) async throws -> PascalAnalysis)? = nil) {
+         analyzeSnapshot: (@Sendable (SourceSnapshot, SourceChange?) async throws -> PascalAnalysis)? = nil,
+         beforeCompletionPublication: (@Sendable () async -> Void)? = nil) {
         self.languageKit = languageKit
         self.session = session
+        self.beforeCompletionPublication = beforeCompletionPublication
         self.analyzeSnapshot = analyzeSnapshot ?? { snapshot, change in
             try await session.analyze(snapshot, change: change)
         }
@@ -115,6 +118,7 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         guard let analysis = current?.analysis else {
             throw LanguageToolingError.documentNotAnalyzed
         }
+        let ticket = generation
         let source = analysis.sourceSnapshot.text
         guard let offset = SourceLineMap(source).offset(of: position) else {
             throw LanguageToolingError.invalidPosition(position)
@@ -139,9 +143,12 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         if let dot = before.last, dot.kind.rawValue == "PERIOD",
            before.dropLast().last?.kind.rawValue != "END" {
             guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location <= dot.range.location }) else { return [] }
-            return try await session.memberCompletions(source: source,
+            let members = try await session.memberCompletions(source: source,
                 tokens: analysis.lexing.lexed.tokens, dot: dot.range.location,
-                fragments: analysis.parsing.continuationFragments).map {
+                fragments: analysis.parsing.continuationFragments)
+            if let beforeCompletionPublication { await beforeCompletionPublication() }
+            guard ticket == generation else { throw CancellationError() }
+            return members.map {
                     ToolingCompletionItem(label: $0.name, kind: .field,
                         detail: "Pascal record field", insertText: $0.name)
                 }.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
@@ -152,6 +159,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         guard !analysis.lexing.lexed.diagnostics.contains(where: { $0.range.location < offset }) else { return [] }
         let expected = try await session.expectedTerminals(source: source, tokens: before,
             fragments: analysis.parsing.continuationFragments)
+        if let beforeCompletionPublication { await beforeCompletionPublication() }
+        guard ticket == generation else { throw CancellationError() }
         let keywords = languageKit.artifact.tokenDefinitions
             .filter { $0.role == .keyword && expected.contains($0.name) }
             .map {
