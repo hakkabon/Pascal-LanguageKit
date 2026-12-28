@@ -29,14 +29,25 @@ public struct PascalProvider: LanguageToolingProvider {
 public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectionSession {
     private let languageKit: PascalLanguageKit
     private let session: PascalLanguageSession
+    private let analyzeSnapshot: @Sendable (SourceSnapshot, SourceChange?) async throws -> PascalAnalysis
+    private var generation = 0
     private var current: (analysis: PascalAnalysis, tokens: [LanguageProviderToken])?
     private var currentInspection: ParseSyntaxInspection?
     private let documentURI: String
 
     public init(languageKit: PascalLanguageKit = .bundled,
                 documentURI: String = "language-document://pascal") {
+        self.init(languageKit: languageKit, documentURI: documentURI,
+                  session: PascalLanguageSession(languageKit: languageKit))
+    }
+
+    init(languageKit: PascalLanguageKit, documentURI: String, session: PascalLanguageSession,
+         analyzeSnapshot: (@Sendable (SourceSnapshot, SourceChange?) async throws -> PascalAnalysis)? = nil) {
         self.languageKit = languageKit
-        session = PascalLanguageSession(languageKit: languageKit)
+        self.session = session
+        self.analyzeSnapshot = analyzeSnapshot ?? { snapshot, change in
+            try await session.analyze(snapshot, change: change)
+        }
         self.documentURI = documentURI
     }
 
@@ -44,10 +55,21 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         _ snapshot: SourceSnapshot,
         change: SourceChange?
     ) async throws -> LanguageProviderAnalysis {
-        let analysis = try await session.analyze(snapshot, change: change)
+        if let change, !change.after.isByteExactMatch(to: snapshot) {
+            throw LanguageProviderError.inconsistentChange
+        }
+        // Actor continuations can resume out of order after analysis completes.
+        generation += 1
+        let ticket = generation
+        current = nil
+        currentInspection = nil
+        let analysis = try await analyzeSnapshot(snapshot, change)
+        guard ticket == generation else { throw CancellationError() }
+        guard analysis.sourceSnapshot.isByteExactMatch(to: snapshot) else {
+            throw LanguageProviderError.inconsistentChange
+        }
         let tokens = providerTokens(analysis.lexing.lexed.elements, semantics: analysis.semantics)
         current = (analysis, tokens)
-        currentInspection = nil
         let recovery = PascalRecoveryProjection(analysis.parsing, source: analysis.sourceSnapshot.text,
                                                 languageKit: languageKit)
         return LanguageProviderAnalysis(
