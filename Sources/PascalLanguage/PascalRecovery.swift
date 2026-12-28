@@ -117,9 +117,8 @@ struct PascalDeclarationOrder {
         }
         return .init(id: "pascal.declarationOrder.\(token.id)", severity: .error,
             message: message, range: token.range,
-            expected: boundary.expected.map { terminal in
-                if case .string(let name) = terminal { return PascalTokenKind(rawValue: name) }
-                return PascalTokenKind(rawValue: terminal.description)
+            expected: boundary.expected.map {
+                PascalTokenKind(rawValue: pascalTerminalName($0))
             }.sorted { $0.rawValue < $1.rawValue })
     }
 }

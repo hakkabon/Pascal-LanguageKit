@@ -1,9 +1,16 @@
+import Grammar
 import Foundation
 import IncrementalParsing
 import Testing
 @testable import PascalLanguage
 
 struct PascalDeclarationOrderTests {
+    @Test func terminalLabelsKeepRawNamesAndNonStringDescriptions() {
+        #expect(pascalTerminalName(Terminal(string: "STORAGE")) == "STORAGE")
+        let alternatives = Terminal(list: ["one", "two"])
+        #expect(pascalTerminalName(alternatives) == alternatives.description)
+    }
+
     @Test(arguments: [
         ("program D; procedure P; begin end; var x: integer; begin end.", "var", "precede procedure and function"),
         ("program D; procedure P; begin end; type T = integer; begin end.", "type", "precede procedure and function"),
@@ -27,6 +34,8 @@ struct PascalDeclarationOrderTests {
         let expected = (source as NSString).range(of: example.1 + " ", options: .backwards)
         #expect(issue.range.location == expected.location)
         #expect(issue.range.length == example.1.utf16.count)
+        let expectedNames = issue.expected.map(\.rawValue)
+        #expect(expectedNames == expectedNames.sorted())
         #expect(result.parsing.metrics.recoverySearchStates == 0)
         #expect(result.parsing.recoveryEdits.isEmpty)
         #expect(!result.parsing.recovered)

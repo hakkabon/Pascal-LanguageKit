@@ -65,7 +65,7 @@ public final class PascalParser: @unchecked Sendable {
                            fragments: [EarleySyntaxFragment] = []) throws -> Set<String> {
         guard let past = queryIslands(fragments, before: tokens.count) else { return [] }
         return try Set(recoveryParser.expectedTerminals(after:
-            PascalTokenStream(source: source, tokens: tokens), past: past).map(terminalName))
+            PascalTokenStream(source: source, tokens: tokens), past: past).map(pascalTerminalName))
     }
 
     /// Never remove a partial island at the caret or import declarations from
@@ -335,17 +335,17 @@ private func pascalRecoveryCandidates(_ artifact: PascalGrammarArtifact) -> [Ter
 private func pascalRecoveryEdit(_ edit: RecoveryEdit) -> PascalRecoveryEdit {
     switch edit {
     case .insert(let terminal, let index):
-        .insert(terminal: terminalName(terminal), atToken: index)
+        .insert(terminal: pascalTerminalName(terminal), atToken: index)
     case .delete(let terminal, let index):
-        .delete(terminal: terminalName(terminal), atToken: index)
+        .delete(terminal: pascalTerminalName(terminal), atToken: index)
     case .skip(let terminals, let index):
         .delete(
-            terminal: terminals.map(terminalName).joined(separator: " "),
+            terminal: terminals.map(pascalTerminalName).joined(separator: " "),
             atToken: index)
     }
 }
 
-private func terminalName(_ terminal: Terminal) -> String {
+func pascalTerminalName(_ terminal: Terminal) -> String {
     if case .string(let name) = terminal { return name }
     return terminal.description
 }
@@ -365,7 +365,7 @@ private func pascalDiagnostic(
     }
     return PascalDiagnostic(
         severity: .error, message: diagnostic.message, range: range,
-        expected: diagnostic.expected.map { PascalTokenKind(rawValue: terminalName($0)) })
+        expected: diagnostic.expected.map { PascalTokenKind(rawValue: pascalTerminalName($0)) })
 }
 
 private func parserEvidence(
