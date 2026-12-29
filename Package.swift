@@ -7,6 +7,7 @@ let package = Package(
     name: "Pascal-LanguageKit",
     platforms: [
         .macOS(.v13),
+        .iOS(.v14),
     ],
     products: [
         .library(name: "PascalLanguage", targets: ["PascalLanguage"]),
