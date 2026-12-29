@@ -184,6 +184,34 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         try documentQueries().references(at: position)
     }
 
+    public func prepareRename(at position: ToolingPosition) async throws -> ToolingRenameTarget? {
+        let (analysis, map, offset) = try renameContext(at: position)
+        let index = analysis.semantics.toolingIndex
+        guard let symbol = index.symbol(at: offset) else { return nil }
+        let range = index.reference(at: offset)?.range ?? symbol.declarationRange
+        return .init(range: map.toolingRange(range), placeholder: symbol.name)
+    }
+
+    public func rename(at position: ToolingPosition, to newName: String) async throws -> [ToolingTextEdit] {
+        let (analysis, _, offset) = try renameContext(at: position)
+        let ticket = generation
+        let edits = try await PascalSemanticRename.edits(
+            analysis: analysis, offset: offset, newName: newName, languageKit: languageKit)
+        guard ticket == generation else { throw CancellationError() }
+        return edits
+    }
+
+    private func renameContext(at position: ToolingPosition) throws -> (PascalAnalysis, SourceLineMap, Int) {
+        guard let analysis = current?.analysis else {
+            throw LanguageToolingError.documentNotAnalyzed
+        }
+        let map = SourceLineMap(analysis.sourceSnapshot.text)
+        guard let offset = map.offset(of: position) else {
+            throw LanguageToolingError.invalidPosition(position)
+        }
+        return (analysis, map, offset)
+    }
+
     private func documentQueries() throws -> DocumentSemanticQueries {
         guard let analysis = current?.analysis else {
             throw LanguageToolingError.documentNotAnalyzed
