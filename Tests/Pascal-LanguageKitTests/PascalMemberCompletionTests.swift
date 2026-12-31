@@ -49,7 +49,9 @@ struct PascalMemberCompletionTests {
                       "node^.Children[i,j+^.", "node^.Children[i][j+^.",
                       "node^.Children[i,^.", "node^.Children[i][^.Part.",
                       "node^.Children[i+,j^.", "node^.Children[i+][j^.",
-                      "node^.Children[i+,j^.Part.", "node^.Children[i+][j^.Part."])
+                      "node^.Children[i+,j^.Part.", "node^.Children[i+][j^.Part.",
+                      "node^.Children[i+,j+^.", "node^.Children[i+][j+^.",
+                      "node^.Children[i+,j+^.Part.", "node^.Children[i+][j+^.Part."])
     func missingIndexBracketPreservesChainedCompletion(access: String) async throws {
         let source = """
         program M;

@@ -127,7 +127,9 @@ public final class PascalParser: @unchecked Sendable {
             let expected = try recoveryParser.expectedTerminals(after: beforeCaret)
             if expected.contains(Terminal(string: close)) {
                 insert(close, at: caret)
-            } else if edits.isEmpty, expected.contains(Terminal(string: operand)) {
+            } else if expected.contains(Terminal(string: operand)) {
+                // The final index can still need an operand after the earlier
+                // insertion. This is the last operand the query may supply.
                 insert(operand, at: caret)
                 insert(close, at: caret + 1)
             }
