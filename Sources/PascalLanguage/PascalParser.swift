@@ -90,7 +90,7 @@ public final class PascalParser: @unchecked Sendable {
         let members = PascalRecordProjection(forest: forest, tokens: prefix,
             declarations: declarations).memberCandidates[dot] ?? []
         guard members.isEmpty, past.isEmpty,
-              prefix.contains(where: { $0.kind.rawValue == "RIGHT_BRACKET" }) else { return members }
+              prefix.contains(where: { $0.kind.rawValue == "LEFT_BRACKET" }) else { return members }
 
         return try incompleteIndexMembers(in: stream, rules: rules, at: dot)
     }
@@ -99,18 +99,36 @@ public final class PascalParser: @unchecked Sendable {
                                         at dot: Int) throws -> [PascalSymbol] {
         let boundary = try recoveryParser.parseBoundary(stream: stream, rules: [])
         let index = boundary.tokenIndex
-        let placeholder = Terminal(string: "UNSIGNED_INTEGER")
         let tokens = stream.tokens
-        guard tokens.indices.contains(index), boundary.expected.contains(placeholder),
-              ["RIGHT_BRACKET", "COMMA"].contains(tokens[index].kind.rawValue) else { return [] }
+        let operand = "UNSIGNED_INTEGER"
+        if tokens.indices.contains(index), boundary.expected.contains(Terminal(string: operand)),
+           ["RIGHT_BRACKET", "COMMA"].contains(tokens[index].kind.rawValue) {
+            return try indexMembers(in: stream, inserting: operand, at: index, rules: rules, dot: dot)
+        }
 
-        // Only fill one missing operand at a native index boundary. The
-        // placeholder is private to this query and has no authored identity.
+        // A caret inside an unclosed index can parse as part of its expression.
+        // Probe the prefix before the nearest authored ^. instead of relying
+        // on the first parse error to identify the missing bracket.
+        guard let caret = tokens.indices.dropLast().last(where: {
+            tokens[$0].kind.rawValue == "CARET" && tokens[$0 + 1].kind.rawValue == "PERIOD"
+        }) else { return [] }
+        let close = "RIGHT_BRACKET"
+        let beforeCaret = try PascalTokenStream(source: stream.source, tokens: Array(tokens.prefix(caret)))
+        guard try recoveryParser.expectedTerminals(after: beforeCaret).contains(Terminal(string: close))
+        else { return [] }
+        return try indexMembers(in: stream, inserting: close, at: caret, rules: rules, dot: dot)
+    }
+
+    private func indexMembers(in stream: PascalTokenStream, inserting terminal: String, at index: Int,
+                              rules: Set<String>, dot: Int) throws -> [PascalSymbol] {
+        // A single insertion is private to completion. The repaired grammar
+        // must prove an index selector, and the token has no authored identity.
+        let tokens = stream.tokens
         let anchor = tokens[index]
         let map = try ParseRecoverySourceMap(originalTokenRanges: tokens.map(\.range),
-            endOfInputOffset: stream.source.utf16.count, edits: [.insert(terminal: placeholder, atToken: index)])
+            endOfInputOffset: stream.source.utf16.count, edits: [.insert(terminal: Terminal(string: terminal), atToken: index)])
         var repaired = tokens
-        repaired.insert(.init(id: "completion-index-placeholder", kind: .init(rawValue: "UNSIGNED_INTEGER"),
+        repaired.insert(.init(id: "completion-index-placeholder", kind: .init(rawValue: terminal),
             lexeme: "", range: map.editRanges[0], line: anchor.line, column: anchor.column, isEndOfInput: false),
             at: index)
         let forest = try recoveryParser.availableSyntax(

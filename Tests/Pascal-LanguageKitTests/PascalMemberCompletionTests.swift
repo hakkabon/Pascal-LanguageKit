@@ -44,6 +44,21 @@ struct PascalMemberCompletionTests {
         #expect(try await complete(source).map(\.label) == ["Value"])
     }
 
+    @Test(arguments: ["node^.Children[i,j^.", "node^.Children[i][j^.",
+                      "node^.Children[i,j^.p", "node^.Children[i][j^.Part."])
+    func missingIndexBracketPreservesChainedCompletion(access: String) async throws {
+        let source = """
+        program M;
+        type Detail = record Value: integer end;
+             Leaf = record Part: Detail end;
+             Parent = record Children: array[1..2,1..2] of ^Leaf end;
+        var node: ^Parent; i,j: integer;
+        begin \(access)
+        """
+        let expected = access.hasSuffix(".Part.") ? "Value" : "Part"
+        #expect(try await complete(source).map(\.label) == [expected])
+    }
+
     @Test func completeDocumentAndMidIdentifierCaretUseTheSamePolicy() async throws {
         let source = declarations + "\nbegin item.Value := other.Wrong end."
         let offset = (source as NSString).range(of: "item.Value").location + "item.Va".count
