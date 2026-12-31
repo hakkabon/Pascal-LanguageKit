@@ -99,54 +99,55 @@ public final class PascalParser: @unchecked Sendable {
                                         at dot: Int) throws -> [PascalSymbol] {
         let boundary = try recoveryParser.parseBoundary(stream: stream, rules: [])
         let index = boundary.tokenIndex
-        let tokens = stream.tokens
+        var tokens = stream.tokens
+        var edits: [RecoveryEdit] = []
         let operand = "UNSIGNED_INTEGER"
+        let close = "RIGHT_BRACKET"
+
+        func insert(_ terminal: String, at index: Int) {
+            let anchor = tokens[index]
+            tokens.insert(.init(id: "completion-index-placeholder-\(edits.count)",
+                kind: .init(rawValue: terminal), lexeme: "", range: .init(location: anchor.range.location, length: 0),
+                line: anchor.line, column: anchor.column, isEndOfInput: false), at: index)
+            edits.append(.insert(terminal: Terminal(string: terminal), atToken: index))
+        }
+
         if tokens.indices.contains(index), boundary.expected.contains(Terminal(string: operand)),
-           ["RIGHT_BRACKET", "COMMA"].contains(tokens[index].kind.rawValue) {
-            return try indexMembers(in: stream, inserting: [operand], at: index, rules: rules, dot: dot)
+           [close, "COMMA"].contains(tokens[index].kind.rawValue) {
+            insert(operand, at: index)
         }
 
         // A caret inside an unclosed index can parse as part of its expression.
-        // Probe the prefix before the nearest authored ^. instead of relying
-        // on the first parse error to identify the missing bracket.
-        guard let caret = tokens.indices.dropLast().last(where: {
+        // Ask the grammar about the prefix before the nearest authored ^. in
+        // the view that already includes any earlier missing operand.
+        if let caret = tokens.indices.dropLast().last(where: {
             tokens[$0].kind.rawValue == "CARET" && tokens[$0 + 1].kind.rawValue == "PERIOD"
-        }) else { return [] }
-        let close = "RIGHT_BRACKET"
-        let beforeCaret = try PascalTokenStream(source: stream.source, tokens: Array(tokens.prefix(caret)))
-        let expected = try recoveryParser.expectedTerminals(after: beforeCaret)
-        if expected.contains(Terminal(string: close)) {
-            return try indexMembers(in: stream, inserting: [close], at: caret, rules: rules, dot: dot)
+        }) {
+            let beforeCaret = try PascalTokenStream(source: stream.source, tokens: Array(tokens.prefix(caret)))
+            let expected = try recoveryParser.expectedTerminals(after: beforeCaret)
+            if expected.contains(Terminal(string: close)) {
+                insert(close, at: caret)
+            } else if edits.isEmpty, expected.contains(Terminal(string: operand)) {
+                insert(operand, at: caret)
+                insert(close, at: caret + 1)
+            }
         }
-        guard expected.contains(Terminal(string: operand)) else { return [] }
-        return try indexMembers(in: stream, inserting: [operand, close], at: caret, rules: rules, dot: dot)
-    }
 
-    private func indexMembers(in stream: PascalTokenStream, inserting terminals: [String], at index: Int,
-                              rules: Set<String>, dot: Int) throws -> [PascalSymbol] {
-        // Completion can fill an operand and close the same index at one
-        // boundary. Neither token exists in the source or supplies an identity.
-        let tokens = stream.tokens
-        let anchor = tokens[index]
-        let edits = terminals.enumerated().map { offset, name in
-            RecoveryEdit.insert(terminal: Terminal(string: name), atToken: index + offset)
-        }
-        let map = try ParseRecoverySourceMap(originalTokenRanges: tokens.map(\.range),
+        guard !edits.isEmpty else { return [] }
+        let original = stream.tokens
+        let map = try ParseRecoverySourceMap(originalTokenRanges: original.map(\.range),
             endOfInputOffset: stream.source.utf16.count, edits: edits)
-        let inserted = zip(terminals, map.editRanges).enumerated().map { offset, token in
-            PascalToken(id: "completion-index-placeholder-\(offset)", kind: .init(rawValue: token.0),
-                        lexeme: "", range: token.1, line: anchor.line, column: anchor.column, isEndOfInput: false)
-        }
-        var repaired = tokens
-        repaired.insert(contentsOf: inserted, at: index)
         let forest = try recoveryParser.availableSyntax(
-            stream: PascalTokenStream(source: stream.source, tokens: repaired), rules: rules.union(["index_selector"]))
-        let syntax = PascalSyntax(forest: forest, sourceMap: map, tokens: tokens)
-        guard syntax.nodes("index_selector").contains(where: {
-            $0.leftExtent < index && index + inserted.count <= $0.rightExtent
-        }) else { return [] }
-        let declarations = PascalDeclarationIndex(tokens: tokens, forest: forest, sourceMap: map)
-        return PascalRecordProjection(forest: forest, sourceMap: map, tokens: tokens,
+            stream: PascalTokenStream(source: stream.source, tokens: tokens), rules: rules.union(["index_selector"]))
+        let syntax = PascalSyntax(forest: forest, sourceMap: map, tokens: original)
+        let indices = syntax.nodes("index_selector")
+        // Each private insertion must belong to a completed index selector.
+        // Successive brackets can put the two insertions in different selectors.
+        for index in map.tokens.indices where map.tokens[index].originalTokenIndex == nil {
+            guard indices.contains(where: { $0.leftExtent < index && index < $0.rightExtent }) else { return [] }
+        }
+        let declarations = PascalDeclarationIndex(tokens: original, forest: forest, sourceMap: map)
+        return PascalRecordProjection(forest: forest, sourceMap: map, tokens: original,
             declarations: declarations).memberCandidates[dot] ?? []
     }
 
