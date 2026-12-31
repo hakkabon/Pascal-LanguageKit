@@ -76,8 +76,8 @@ public final class PascalParser: @unchecked Sendable {
     }
 
     /// Completion recognizes only the prefix through the authored dot. It does
-    /// not repair the document, mutate the live chart, or parse receiver text a
-    /// second way. Declaration/type roles and selector semantics stay shared.
+    /// not edit the document or mutate the live chart. Declaration/type roles
+    /// and selector semantics stay shared with the rest of analysis.
     func memberCompletions(source: String, tokens: [PascalToken], dot: Int,
                            fragments: [EarleySyntaxFragment] = []) throws -> [PascalSymbol] {
         let prefix = tokens.filter { !$0.isEndOfInput && $0.range.location <= dot }
@@ -87,7 +87,40 @@ public final class PascalParser: @unchecked Sendable {
         let forest = past.isEmpty ? try recoveryParser.availableSyntax(stream: stream, rules: rules)
             : try recoveryParser.continueSyntax(stream: stream, past: past, rules: rules).originalForest
         let declarations = PascalDeclarationIndex(tokens: prefix, forest: forest, sourceMap: nil)
-        return PascalRecordProjection(forest: forest, tokens: prefix,
+        let members = PascalRecordProjection(forest: forest, tokens: prefix,
+            declarations: declarations).memberCandidates[dot] ?? []
+        guard members.isEmpty, past.isEmpty,
+              prefix.contains(where: { $0.kind.rawValue == "RIGHT_BRACKET" }) else { return members }
+
+        return try incompleteIndexMembers(in: stream, rules: rules, at: dot)
+    }
+
+    private func incompleteIndexMembers(in stream: PascalTokenStream, rules: Set<String>,
+                                        at dot: Int) throws -> [PascalSymbol] {
+        let boundary = try recoveryParser.parseBoundary(stream: stream, rules: [])
+        let index = boundary.tokenIndex
+        let placeholder = Terminal(string: "UNSIGNED_INTEGER")
+        let tokens = stream.tokens
+        guard tokens.indices.contains(index), boundary.expected.contains(placeholder),
+              ["RIGHT_BRACKET", "COMMA"].contains(tokens[index].kind.rawValue) else { return [] }
+
+        // Only fill one missing operand at a native index boundary. The
+        // placeholder is private to this query and has no authored identity.
+        let anchor = tokens[index]
+        let map = try ParseRecoverySourceMap(originalTokenRanges: tokens.map(\.range),
+            endOfInputOffset: stream.source.utf16.count, edits: [.insert(terminal: placeholder, atToken: index)])
+        var repaired = tokens
+        repaired.insert(.init(id: "completion-index-placeholder", kind: .init(rawValue: "UNSIGNED_INTEGER"),
+            lexeme: "", range: map.editRanges[0], line: anchor.line, column: anchor.column, isEndOfInput: false),
+            at: index)
+        let forest = try recoveryParser.availableSyntax(
+            stream: PascalTokenStream(source: stream.source, tokens: repaired), rules: rules.union(["index_selector"]))
+        let syntax = PascalSyntax(forest: forest, sourceMap: map, tokens: tokens)
+        guard syntax.nodes("index_selector").contains(where: {
+            $0.leftExtent < index && index < $0.rightExtent
+        }) else { return [] }
+        let declarations = PascalDeclarationIndex(tokens: tokens, forest: forest, sourceMap: map)
+        return PascalRecordProjection(forest: forest, sourceMap: map, tokens: tokens,
             declarations: declarations).memberCandidates[dot] ?? []
     }
 
