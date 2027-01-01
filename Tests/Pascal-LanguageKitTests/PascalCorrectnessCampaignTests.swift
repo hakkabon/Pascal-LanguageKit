@@ -74,6 +74,54 @@ struct PascalCorrectnessCampaignTests {
         print("PASCAL-CAMPAIGN \(example.file).\(example.name) edit=\(editTime) fresh=\(freshTime) restore=\(restoreTime) states=\(edited.parsing.metrics.recoverySearchStates)")
     }
 
+    @Test func pastedFixedArrayMissingIndexBracketUsesOneProvenRepair() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/Regression/FixedArrayDemo.pas")
+        let valid = try String(contentsOf: url, encoding: .utf8)
+        let source = valid.replacingOccurrences(of: "Temps[-2] :=", with: "Temps[-2 :=")
+        try #require(source != valid)
+        let initial = SourceSnapshot(text: "program Demo;\nbegin\nend.", revision: .init(1))
+        let change = try SourceEdit(baseRevision: initial.revision,
+            range: .init(location: 0, length: initial.utf16Count), replacement: source).applying(to: initial)
+        let session = PascalLanguageSession()
+        _ = try await session.analyze(initial)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let pasted = try await session.analyze(change.after, change: change)
+        print("PASCAL-FIXED-ARRAY paste=\(start.duration(to: clock.now)) states=\(pasted.parsing.metrics.recoverySearchStates)")
+        let fresh = try await PascalLanguageSession().analyze(change.after)
+        equivalent(pasted, fresh)
+        #expect(pasted.parsing.recovered)
+        #expect(pasted.parsing.metrics.recoverySearchStates == 1)
+        let diagnostic = try #require(pasted.parsing.diagnostics.first)
+        #expect(diagnostic.expected.map(\.rawValue) == ["RIGHT_BRACKET"])
+        let assignment = (source as NSString).range(of: ":=")
+        #expect(diagnostic.range == .init(location: assignment.location, length: 0))
+
+        let projection = PascalRecoveryProjection(pasted.parsing, source: source, languageKit: .bundled)
+        let repair = try #require(projection.edits.first)
+        #expect(projection.edits.count == 1)
+        #expect(repair.diagnosticID == projection.diagnostics.first?.id)
+        guard case .replace(_, let range, let spelling) = repair.action,
+              let bounds = range.stringRange(in: source, boundaryPolicy: .foundation) else {
+            Issue.record("Expected a concrete bracket insertion")
+            return
+        }
+        var repaired = source
+        repaired.replaceSubrange(bounds, with: spelling)
+        let clean = try await PascalLanguageSession().analyze(.init(text: repaired, revision: .init(3)))
+        #expect(clean.parsing.accepted)
+        #expect(clean.parsing.diagnostics.isEmpty)
+
+        // A second syntax error cannot be hidden by the one-edit proof.
+        let twoErrors = source.replacingOccurrences(of: "Temps[-1] :=", with: "Temps[-1 :=")
+        try #require(twoErrors != source)
+        let fallback = try await PascalLanguageSession().analyze(.init(text: twoErrors, revision: .init(4)))
+        #expect(!fallback.parsing.accepted)
+        #expect(fallback.parsing.metrics.recoverySearchStates > 1)
+    }
+
     @Test func providerQueriesMatchFreshThroughBrokenAndRestoredRecords() async throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

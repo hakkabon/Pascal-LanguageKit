@@ -220,7 +220,8 @@ public final class PascalParser: @unchecked Sendable {
                     declarationForest: continuation.forest, continuationFragments: continuation.islands,
                     recoveryDiagnosticIndices: continuation.repair.map { [$0.diagnosticIndex] } ?? [])
             }
-            let recovery = try recoveryParser.parseRecovering(
+            let bracketRepair = try? recoverMissingIndexBracket(in: stream, at: boundary)
+            let recovery = try bracketRepair ?? recoveryParser.parseRecovering(
                 stream: stream,
                 insertionCandidates: recoveryInsertionCandidates,
                 policy: .init(maximumEditCost: 2, maximumExploredStates: 2_000))
@@ -263,6 +264,36 @@ public final class PascalParser: @unchecked Sendable {
                         incrementalRequest: incrementalRequest,
                         rebuilt: 0)))
         }
+    }
+
+    /// An assignment token cannot complete an index expression. If the live
+    /// grammar expects its closing bracket here, try that single edit and
+    /// require a successful whole-program parse before offering it.
+    private func recoverMissingIndexBracket(in stream: PascalTokenStream,
+                                            at boundary: EarleyParseBoundary) throws -> EarleyRecoveryResult? {
+        let index = boundary.tokenIndex
+        guard stream.tokens.indices.contains(index), stream.tokens[index].lexeme == ":=",
+              let bracket = recoveryInsertionCandidates.first(where: {
+                  languageKit.artifact.definition(named: pascalTerminalName($0))?.matcher.authoredSpelling == "]"
+              }), boundary.expected.contains(bracket) else { return nil }
+
+        let edit = RecoveryEdit.insert(terminal: bracket, atToken: index)
+        let sourceMap = try ParseRecoverySourceMap(originalTokenRanges: stream.tokens.map(\.range),
+            endOfInputOffset: stream.source.utf16.count, edits: [edit])
+        let range = sourceMap.editRanges[0]
+        let anchor = stream.tokens[index]
+        var repaired = stream.tokens
+        repaired.insert(.init(id: "recovery-index-bracket-\(index)", kind: .init(rawValue: pascalTerminalName(bracket)),
+            lexeme: "", range: range, line: anchor.line, column: anchor.column, isEndOfInput: false), at: index)
+        let result = try recoveryParser.parse(stream: PascalTokenStream(source: stream.source, tokens: repaired))
+        guard result.isSuccessful else { return nil }
+
+        let insertion = String.Index(utf16Offset: range.location, in: stream.source)
+        let diagnostic = Parser.ParseDiagnostic(severity: .warning, reason: .missingToken,
+            message: "Inserted missing \(bracket.description).", range: insertion..<insertion,
+            expected: [bracket], tokenIndex: index, source: stream.source)
+        return .init(status: .recovered, parseResult: result, diagnostics: [diagnostic],
+            recoveryEdits: [edit], exploredStates: 1, reachedSearchLimit: false, sourceMap: sourceMap)
     }
 
     public func reset() {
