@@ -11,11 +11,14 @@ struct PascalRecoveryProjection {
     let diagnostics: [LanguageProviderDiagnostic]
     let edits: [LanguageProviderRecoveryEdit]
 
-    init(_ result: PascalParseResult, source: String, languageKit: PascalLanguageKit) {
+    init(_ result: PascalParseResult, source: String, languageKit: PascalLanguageKit,
+         lastToken: PascalToken? = nil) {
+        let finalPeriodAnchor = Self.finalPeriodAnchor(for: result, source: source,
+                                                      languageKit: languageKit, lastToken: lastToken)
         let issues = result.diagnostics.enumerated().map { ordinal, diagnostic in
             LanguageProviderDiagnostic(id: "pascal.syntax.\(ordinal)",
                 severity: result.recovered ? .warning : .error,
-                message: diagnostic.message, range: diagnostic.range,
+                message: diagnostic.message, range: ordinal == 0 ? finalPeriodAnchor ?? diagnostic.range : diagnostic.range,
                 expected: diagnostic.expected.map { kind in
                     guard let definition = languageKit.artifact.definition(named: kind.rawValue) else { return kind.rawValue }
                     return definition.matcher.authoredSpelling ?? kind.rawValue.lowercased()
@@ -57,6 +60,18 @@ struct PascalRecoveryProjection {
         }
     }
 
+    /// A single proven program terminator belongs next to its authored “end”,
+    /// before any trailing whitespace or comment. Keep the diagnostic and
+    /// concrete edit at the same source position.
+    private static func finalPeriodAnchor(for result: PascalParseResult, source: String,
+                                          languageKit: PascalLanguageKit, lastToken: PascalToken?) -> SourceRange? {
+        guard result.recovered, result.recoveryEdits.count == 1, result.diagnostics.count == 1,
+              case .insert(let terminal, _) = result.recoveryEdits[0],
+              languageKit.artifact.definition(named: terminal)?.matcher.authoredSpelling == ".",
+              result.diagnostics[0].range == SourceRange(location: source.utf16.count, length: 0),
+              let lastToken, lastToken.lexeme.lowercased() == "end" else { return nil }
+        return SourceRange(location: lastToken.range.upperBound, length: 0)
+    }
 }
 
 private extension PascalRecoveryEdit {

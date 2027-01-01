@@ -74,7 +74,8 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
         let tokens = providerTokens(analysis.lexing.lexed.elements, semantics: analysis.semantics)
         current = (analysis, tokens)
         let recovery = PascalRecoveryProjection(analysis.parsing, source: analysis.sourceSnapshot.text,
-                                                languageKit: languageKit)
+                                                languageKit: languageKit,
+                                                lastToken: analysis.lexing.lexed.tokens.last { !$0.isEndOfInput })
         return LanguageProviderAnalysis(
             languageID: "pascal",
             revision: analysis.revision,
