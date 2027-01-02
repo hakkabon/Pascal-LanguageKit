@@ -27,6 +27,11 @@ struct PascalReportedExamplesTests {
             let analysis = try await provider.analyze(.init(text: source, revision: .init(1)), change: nil)
             #expect(analysis.diagnostics.first?.expected == ["begin", "function", "procedure"])
             #expect(analysis.recoveryEdits.isEmpty)
+            let related = await provider.diagnosticFirstRoutines(revision: analysis.revision)
+            let header = try #require(related["pascal.syntax.0"])
+            let original = (source as NSString).range(of: "procedure Swap")
+            #expect(header == .init(location: original.location, length: original.length))
+            #expect(await provider.diagnosticFirstRoutines(revision: .init(2)).isEmpty)
         } else {
             #expect(accepted)
             #expect(result.parsing.diagnostics.isEmpty)

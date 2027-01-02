@@ -91,7 +91,13 @@ struct PascalDeclarationOrder {
         (rule: "variable_decl_part", keyword: "var", title: "Variable")
     ]
     static let rules = Set(sections.map(\.rule) + ["declaration_part",
-        "procedure_or_function_declaration", "compound_statement"])
+        "procedure_or_function_declaration", "procedure_introduction", "function_introduction",
+        "compound_statement"])
+
+    struct Issue {
+        let diagnostic: PascalDiagnostic
+        let firstRoutine: SourceRange?
+    }
 
     static func sectionRule(for kind: PascalTokenKind, artifact: PascalGrammarArtifact) -> String? {
         sections.first { section in artifact.productions.contains {
@@ -100,7 +106,7 @@ struct PascalDeclarationOrder {
     }
 
     static func diagnostic(_ boundary: EarleyParseBoundary, tokens: [PascalToken],
-                           artifact: PascalGrammarArtifact) -> PascalDiagnostic? {
+                           artifact: PascalGrammarArtifact) -> Issue? {
         guard tokens.indices.contains(boundary.tokenIndex) else { return nil }
         let token = tokens[boundary.tokenIndex]
         guard !boundary.expected.contains(Terminal(string: token.kind.rawValue)),
@@ -108,6 +114,7 @@ struct PascalDeclarationOrder {
                   $0.rule == sectionRule(for: token.kind, artifact: artifact)
               }) else { return nil }
         let message: String
+        var firstRoutine: SourceRange?
         if boundary.contexts.contains(where: { $0.rule == "compound_statement"
             && !$0.completed && $0.start < boundary.tokenIndex }) {
             message = "\(section.title) declarations must appear before begin, not inside a statement block."
@@ -120,7 +127,8 @@ struct PascalDeclarationOrder {
                 .max(by: { $0.start < $1.start }),
                 let previous = boundary.contexts.filter({ $0.completed && $0.start >= part.start
                     && $0.end == boundary.tokenIndex && $0.rule != "declaration_part"
-                    && $0.rule != "compound_statement" }).max(by: { $0.start < $1.start })
+                    && $0.rule != "compound_statement" && $0.rule != "procedure_introduction"
+                    && $0.rule != "function_introduction" }).max(by: { $0.start < $1.start })
             else { return nil }
             if previous.rule == section.rule {
                 message = "Keep \(section.title.lowercased()) declarations in a single \(section.keyword) section in this block."
@@ -128,13 +136,26 @@ struct PascalDeclarationOrder {
                 let prior = sections.first { $0.rule == previous.rule }.map { "the \($0.keyword) section" }
                     ?? "procedure and function declarations"
                 message = "\(section.title) declarations must precede \(prior) in this block."
+                if section.keyword == "var", previous.rule == "procedure_or_function_declaration",
+                   let routine = boundary.contexts.filter({
+                       $0.rule == "procedure_or_function_declaration" && $0.completed
+                           && $0.start >= part.start && $0.end <= part.end
+                   }).min(by: { $0.start < $1.start }),
+                   let intro = boundary.contexts.first(where: {
+                       ($0.rule == "procedure_introduction" || $0.rule == "function_introduction")
+                           && $0.completed && $0.start == routine.start && $0.end <= routine.end
+                   }), intro.end > intro.start, tokens.indices.contains(intro.start),
+                   tokens.indices.contains(intro.end - 1) {
+                    firstRoutine = .init(tokens[intro.start].range.lowerBound, tokens[intro.end - 1].range.upperBound)
+                }
             }
         }
-        return .init(id: "pascal.declarationOrder.\(token.id)", severity: .error,
+        let diagnostic = PascalDiagnostic(id: "pascal.declarationOrder.\(token.id)", severity: .error,
             message: message, range: token.range,
             expected: boundary.expected.map {
                 PascalTokenKind(rawValue: pascalTerminalName($0))
             }.sorted { $0.rawValue < $1.rawValue })
+        return .init(diagnostic: diagnostic, firstRoutine: firstRoutine)
     }
 }
 
@@ -143,13 +164,16 @@ struct PascalDeclarationOrder {
 /// A bounded number of islands avoids a new speculative recovery search.
 struct PascalDeclarationContinuation {
     static func analyze(parser: Earley_Parser.EarleyParser, stream: PascalTokenStream,
-                        boundary: EarleyParseBoundary, issue: PascalDiagnostic,
+                        boundary: EarleyParseBoundary, issue: PascalDeclarationOrder.Issue,
                         artifact: PascalGrammarArtifact) throws
-        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], islands: [EarleySyntaxFragment], columns: Int, repair: (edit: PascalRecoveryEdit, diagnosticIndex: Int)?) {
+        -> (forest: ParseForestSnapshot, diagnostics: [PascalDiagnostic], islands: [EarleySyntaxFragment], columns: Int, repair: (edit: PascalRecoveryEdit, diagnosticIndex: Int)?,
+            firstRoutines: [Int: SourceRange]) {
         let rules = PascalDeclarationIndex.fragmentRules.union(PascalDeclarationOrder.rules)
             .union(["variable", "type_definition", "variable_declaration"])
         var forest = try parser.availableSyntax(stream: stream, rules: PascalDeclarationIndex.fragmentRules)
-        var diagnostics = [issue]
+        var diagnostics = [issue.diagnostic]
+        var firstRoutines: [Int: SourceRange] = [:]
+        firstRoutines[0] = issue.firstRoutine
         var islands: [EarleySyntaxFragment] = []
         var repair: (edit: PascalRecoveryEdit, diagnosticIndex: Int)?
         var current = boundary
@@ -183,7 +207,8 @@ struct PascalDeclarationContinuation {
             tokens = view.recognitionSourceMap.tokens.compactMap { $0.originalTokenIndex.map { stream.tokens[$0] } }
             if view.recognitionCompleted { break }
             if let next = PascalDeclarationOrder.diagnostic(current, tokens: tokens, artifact: artifact) {
-                diagnostics.append(next)
+                firstRoutines[diagnostics.count] = next.firstRoutine
+                diagnostics.append(next.diagnostic)
             } else {
                 let token = tokens.indices.contains(current.tokenIndex) ? tokens[current.tokenIndex] : nil
                 diagnostics.append(.init(severity: .error,
@@ -196,6 +221,6 @@ struct PascalDeclarationContinuation {
                 break
             }
         }
-        return (forest, diagnostics, islands, current.tokenIndex + 1, repair)
+        return (forest, diagnostics, islands, current.tokenIndex + 1, repair, firstRoutines)
     }
 }

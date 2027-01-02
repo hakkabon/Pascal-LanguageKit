@@ -92,6 +92,14 @@ public actor PascalProviderSession: LanguageToolingSession, ParseSyntaxInspectio
             ])
     }
 
+    /// Related routine headers keyed by the diagnostic IDs from this revision.
+    public func diagnosticFirstRoutines(revision: SourceRevision) -> [String: SourceRange] {
+        guard let analysis = current?.analysis, analysis.revision == revision else { return [:] }
+        return Dictionary(uniqueKeysWithValues: analysis.parsing.diagnosticFirstRoutines.map { index, range in
+            ("pascal.syntax.\(index)", range)
+        })
+    }
+
     /// Inspect the same analysis used by diagnostics and bindings. Projection
     /// is lazy and cached per revision; there is no inspector-specific parse.
     public func inspectSyntax() throws -> ParseSyntaxInspection? {

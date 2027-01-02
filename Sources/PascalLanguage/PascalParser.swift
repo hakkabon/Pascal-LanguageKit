@@ -39,6 +39,7 @@ public struct PascalParseResult: Sendable, Equatable {
     // A proven local fix can coexist with an unrepaired declaration-order error.
     // These indices link only those edits; recovered still describes the whole input.
     var recoveryDiagnosticIndices: [Int] = []
+    var diagnosticFirstRoutines: [Int: SourceRange] = [:]
 }
 
 /// Generalized parser for the Pascal trial. Pascal's overlapping designators
@@ -218,7 +219,8 @@ public final class PascalParser: @unchecked Sendable {
                                 rebuilt: continuation.columns, strategy: !continuation.islands.isEmpty
                                     ? "native-declaration-continuation" : "native-declaration-boundary")])),
                     declarationForest: continuation.forest, continuationFragments: continuation.islands,
-                    recoveryDiagnosticIndices: continuation.repair.map { [$0.diagnosticIndex] } ?? [])
+                    recoveryDiagnosticIndices: continuation.repair.map { [$0.diagnosticIndex] } ?? [],
+                    diagnosticFirstRoutines: continuation.firstRoutines)
             }
             let bracketRepair = try? recoverMissingIndexBracket(in: stream, at: boundary)
             let recovery = try bracketRepair ?? recoveryParser.parseRecovering(
